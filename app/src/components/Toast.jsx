@@ -8,10 +8,10 @@ export function ToastProvider({ children }) {
   const showToast = useCallback((message, type = 'success') => {
     const id = Date.now();
     setToasts(prev => [...prev, { id, message, type }]);
-    if (type === 'success') {
+    if (type !== 'error') {
       setTimeout(() => {
         setToasts(prev => prev.filter(t => t.id !== id));
-      }, 3000);
+      }, 3500);
     }
   }, []);
 
@@ -26,24 +26,23 @@ export function ToastProvider({ children }) {
         {toasts.map(t => (
           <div key={t.id} className={`toast toast-${t.type}`}>
             <span>{t.message}</span>
-            {(t.type === 'error' || t.type === 'warning') && (
-              <button
-                onClick={() => dismiss(t.id)}
-                style={{
-                  marginLeft: 'auto',
-                  background: 'none',
-                  border: 'none',
-                  cursor: 'pointer',
-                  fontSize: '1rem',
-                  lineHeight: 1,
-                  color: 'inherit',
-                  padding: '0 0 0 8px',
-                }}
-                aria-label="Dismiss"
-              >
-                ✕
-              </button>
-            )}
+            <button
+              onClick={() => dismiss(t.id)}
+              style={{
+                marginLeft: 'auto',
+                background: 'none',
+                border: 'none',
+                cursor: 'pointer',
+                fontSize: '1rem',
+                lineHeight: 1,
+                color: 'inherit',
+                padding: '0 0 0 8px',
+                opacity: 0.75
+              }}
+              aria-label="Dismiss"
+            >
+              ✕
+            </button>
           </div>
         ))}
       </div>

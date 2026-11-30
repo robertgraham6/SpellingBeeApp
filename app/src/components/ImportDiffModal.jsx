@@ -3,7 +3,14 @@ import { DB } from '../lib/db.js';
 import { normalizeWord } from '../lib/normalize.js';
 
 // Fields shown in the diff table (excluding the word itself which is always shown)
-const DIFF_FIELDS = ['pronunciation','definition','partOfSpeech','origin','sentence','audioLink','bundle'];
+const DIFF_FIELDS = ['pronunciation','definition','allowableSpellings','partOfSpeech','origin','sentence','audioLink','bundle','homonym'];
+const FIELD_LABELS = {
+  allowableSpellings: 'Allowable Spellings',
+  partOfSpeech: 'Part of Speech',
+  audioLink: 'Audio Link',
+  bundle: 'Bee',
+  homonym: 'Homonym',
+};
 
 // Compare two word objects and return only the fields that differ (ignoring blanks)
 function diffFields(existing, incoming) {
@@ -112,7 +119,12 @@ export default function ImportDiffModal({ listId, listName, existingWords, incom
       const newCount = await DB.wordLists.applyUpdate(listId, changes, newWords);
       onApplied(newCount);
     } catch (e) {
-      setError(e.message || 'Could not apply changes.');
+      const msg = e?.message || '';
+      if (msg.includes('Unauthorized')) {
+        setError('Unauthorized: Only the admin (configured in Supabase app_config.admin_email) or the list creator can apply updates to this word list.');
+      } else {
+        setError(msg || 'Could not apply changes.');
+      }
       setApplying(false);
     }
   }
@@ -133,20 +145,20 @@ export default function ImportDiffModal({ listId, listName, existingWords, incom
 
         {/* Summary bar */}
         <div style={{ display:'flex', gap:12, marginBottom:16, flexWrap:'wrap' }}>
-          <span style={{ ...badgeBase, background:'#fff3e0', color:'var(--warning)',
+          <span style={{ ...badgeBase, background:'var(--warning-light)', color:'var(--warning)',
             border:'1px solid var(--warning)' }}>
             {changed.length} changed
           </span>
-          <span style={{ ...badgeBase, background:'#e3fff2', color:'var(--secondary)',
+          <span style={{ ...badgeBase, background:'var(--secondary-light)', color:'var(--secondary)',
             border:'1px solid var(--secondary)' }}>
             {added.length} new
           </span>
-          <span style={{ ...badgeBase, background:'#f0f0f5', color:'var(--text-muted)',
+          <span style={{ ...badgeBase, background:'var(--surface-alt)', color:'var(--text-muted)',
             border:'1px solid var(--border)' }}>
             {unchanged.length} unchanged
           </span>
           {removed.length > 0 && (
-            <span style={{ ...badgeBase, background:'#fff0f5', color:'var(--danger)',
+            <span style={{ ...badgeBase, background:'var(--danger-light)', color:'var(--danger)',
               border:'1px solid var(--danger)' }}>
               {removed.length} not in file
             </span>
@@ -190,7 +202,7 @@ export default function ImportDiffModal({ listId, listName, existingWords, incom
                     {Object.entries(entry.diff).map(([field, { from, to }]) => (
                       <div key={field} style={{ fontSize:'0.82rem', marginBottom:3 }}>
                         <span style={{ fontWeight:600, color:'var(--text-muted)',
-                          textTransform:'capitalize' }}>{field}: </span>
+                          textTransform:'capitalize' }}>{FIELD_LABELS[field] || field}: </span>
                         {from && <span style={{ textDecoration:'line-through',
                           color:'var(--danger)', marginRight:4 }}>{from}</span>}
                         <span style={{ color:'var(--secondary)' }}>{to}</span>

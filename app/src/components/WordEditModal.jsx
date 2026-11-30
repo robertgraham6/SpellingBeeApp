@@ -10,13 +10,16 @@ const FIELDS = [
   { key: 'origin',             label: 'Origin',                base: 'baseOrigin',        tall: true },
   { key: 'sentence',           label: 'Sentence',              base: 'baseSentence',      tall: true },
   { key: 'audioLink',          label: 'Audio Link',            base: 'baseAudioLink' },
-  { key: 'bundle',             label: 'Bundle',                base: 'baseBundle' },
+  { key: 'bundle',             label: 'Bee',                   base: 'baseBundle' },
+  { key: 'homonym',            label: 'Homonym',               base: 'baseHomonym' },
 ];
 
 // Builds the initial form state from the merged word object.
 function initForm(word) {
   const state = {};
-  FIELDS.forEach(f => { state[f.key] = word[f.key] || ''; });
+  FIELDS.forEach(f => {
+    state[f.key] = (word[f.key] !== undefined && word[f.key] !== null) ? String(word[f.key]) : '';
+  });
   return state;
 }
 
@@ -51,6 +54,7 @@ export default function WordEditModal({ word, listId, onClose, onSaved }) {
         sentence:           form.sentence.trim()           || null,
         audioLink:          form.audioLink.trim()          || null,
         bundle:             form.bundle.trim()             || null,
+        homonym:            form.homonym.trim()            || null,
       });
       onSaved({ ...word, ...form, hasOverride: true });
     } catch (e) {

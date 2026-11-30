@@ -6,6 +6,7 @@ import AddChildModal from '../components/AddChildModal.jsx';
 import EditChildModal from '../components/EditChildModal.jsx';
 import Layout from '../components/Layout.jsx';
 import AssignListModal from '../components/AssignListModal.jsx';
+import { exportToExcel } from '../lib/export.js';
 
 // ── Confirmation modal ────────────────────────────────────────────────────────
 // Replaces window.confirm() + window.alert() for destructive actions.
@@ -85,20 +86,56 @@ function ProgressBar({ correct, incorrect, total }) {
 }
 
 // ── Child card ────────────────────────────────────────────────────────────────
-function ChildCard({ child, hist, wordCount, activeListName, isDeleting, isResetting, onSelect, onDelete, onReset, onEdit, onChangeList }) {
+function ChildCard({ child, hist, wordCount, activeListName, isSelected, isSelecting, isDeleting, isResetting, isExporting, onSelectUser, onSelect, onPractice, onExport, onDelete, onReset, onEdit, onChangeList }) {
   const total = wordCount || 0;
   return (
-    <div className="card" style={{ display:'flex', flexDirection:'column', gap:16,
-      opacity: isDeleting ? 0.5 : 1, transition:'opacity 0.2s' }}>
+    <div
+      className="card"
+      style={{
+        display:'flex',
+        flexDirection:'column',
+        gap:16,
+        opacity: isDeleting ? 0.5 : 1,
+        transition:'opacity 0.2s, border-color 0.2s, box-shadow 0.2s',
+        border: isSelected ? '2px solid var(--primary)' : undefined,
+        boxShadow: isSelected ? '0 0 0 3px var(--primary-ring)' : undefined,
+      }}
+    >
 
       <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between' }}>
-        <div style={{ display:'flex', alignItems:'center', gap:12 }}>
+        <button
+          type="button"
+          onClick={() => onSelectUser(child)}
+          disabled={isDeleting || isSelecting}
+          title={isSelected ? `${child.name} is currently selected` : `Select ${child.name}`}
+          style={{
+            display:'flex',
+            alignItems:'center',
+            gap:12,
+            background:'transparent',
+            border:'none',
+            padding:0,
+            margin:0,
+            textAlign:'left',
+            cursor: isDeleting || isSelecting ? 'wait' : 'pointer',
+            fontFamily:'var(--font)',
+          }}
+        >
           <div className="avatar avatar-lg">{child.avatar}</div>
           <div>
-            <h3 style={{ marginBottom:2 }}>{child.name}</h3>
+            <h3 style={{ marginBottom:2, color: isSelected ? 'var(--primary)' : 'var(--text)', transition:'color 0.15s' }}>
+              {child.name}
+            </h3>
+            <span style={{ fontSize:'0.75rem', fontWeight:600, color: isSelected ? 'var(--primary)' : 'var(--text-muted)' }}>
+              {isSelecting ? 'Selecting…' : isSelected ? '✓ Selected user' : 'Click name to select'}
+            </span>
           </div>
-        </div>
+        </button>
         <div style={{ display:'flex', gap:6 }}>
+          <button className="btn btn-ghost btn-sm" onClick={() => onExport(child)} disabled={isDeleting || isExporting}
+            title="Export practice results to Excel">
+            {isExporting ? '⏳' : '📊'}
+          </button>
           <button className="btn btn-ghost btn-sm" onClick={onEdit} disabled={isDeleting}
             title="Edit name / avatar">✏️</button>
           <button className="btn btn-ghost btn-sm" onClick={onDelete} disabled={isDeleting}
@@ -123,14 +160,17 @@ function ChildCard({ child, hist, wordCount, activeListName, isDeleting, isReset
       </div>
 
       <div style={{ display:'flex', gap:8, flexWrap:'wrap' }}>
-        <button className="btn btn-outline btn-sm" onClick={() => onSelect(child, '/review')}>
+        <button className="btn btn-ghost btn-sm" onClick={() => onSelect(child, '/review')}>
           📖 Review
         </button>
-        <button className="btn btn-primary btn-sm" onClick={() => onSelect(child, '/practice')}>
+        <button className="btn btn-ghost btn-sm" onClick={() => (onPractice ? onPractice(child) : onSelect(child, '/practice'))}>
           ✏️ Practice
         </button>
+        <button className="btn btn-ghost btn-sm" onClick={() => onExport(child)} disabled={isExporting} title="Export practice results to Excel">
+          {isExporting ? '⏳ Exporting…' : '📊 Export'}
+        </button>
         <button className="btn btn-ghost btn-sm" onClick={onReset} disabled={isResetting}
-          style={{ color:'var(--warning)', borderColor:'var(--warning)', marginLeft:'auto' }}
+          style={{ color:'var(--danger)', borderColor:'var(--danger)', marginLeft:'auto' }}
           title="Reset all progress for this child">
           {isResetting ? '…' : '↺ Reset'}
         </button>
@@ -142,7 +182,7 @@ function ChildCard({ child, hist, wordCount, activeListName, isDeleting, isReset
 // ── Home ────────────────────────────────────────────────────────────────────────
 export default function Home() {
   const {
-    childList, childWordCounts, selectChild,
+    activeChild, childList, childWordCounts, selectChild,
     addChildToList, removeChildFromList,
     resetChildProgress, histCounts, updateChildInList, assignChildList,
     profile,
@@ -150,8 +190,10 @@ export default function Home() {
 
   const [showAdd,      setShowAdd]      = useState(false);
   const [editChild,    setEditChild]    = useState(null);
+  const [selectingId,  setSelectingId]  = useState(null);
   const [deletingId,   setDeletingId]   = useState(null);
   const [resettingId,  setResettingId]  = useState(null);
+  const [exportingChildId, setExportingChildId] = useState(null);
   const [activeListNames, setActiveListNames] = useState({}); // { childId: listName }
   // null | child object — which child's list picker is open
   const [assignListChild, setAssignListChild] = useState(null);
@@ -199,7 +241,7 @@ export default function Home() {
       title:        '↺ Reset Progress',
       message:      `Reset all progress for ${child.name}? Their word list will stay. This cannot be undone.`,
       confirmLabel: 'Reset',
-      variant:      'warning',
+      variant:      'danger',
       onConfirm:    async () => {
         setResettingId(child.id);
         try {
@@ -212,9 +254,55 @@ export default function Home() {
     });
   }
 
+  async function handleSelectActiveChild(child) {
+    setSelectingId(child.id);
+    try {
+      await selectChild(child);
+    } finally {
+      setSelectingId(null);
+    }
+  }
+
+  async function handlePractice(child) {
+    await selectChild(child);
+    const mode = 'spelling';
+    sessionStorage.setItem('practiceFilter', JSON.stringify({
+      mode,
+      childConfirmed: true,
+      childId: child.id,
+    }));
+    navigate('/practice', { state: { mode, childConfirmed: true, childId: child.id } });
+  }
+
   async function handleSelect(child, path) {
     await selectChild(child);
+    if (path === '/practice') {
+      const mode = 'spelling';
+      sessionStorage.setItem('practiceFilter', JSON.stringify({
+        mode,
+        childConfirmed: true,
+        childId: child.id,
+      }));
+      navigate('/practice', { state: { mode, childConfirmed: true, childId: child.id } });
+      return;
+    }
     navigate(path);
+  }
+
+  async function handleExportChild(child) {
+    setExportingChildId(child.id);
+    try {
+      const [wl, hist, rats] = await Promise.all([
+        DB.wordLists.loadForUser(child.id).catch(() => []),
+        DB.history.load(child.id).catch(() => ({})),
+        DB.ratings.load(child.id).catch(() => ({}))
+      ]);
+      await exportToExcel(wl || [], hist || {}, rats || {}, child.name, {
+        filenamePrefix: 'spelling_bee_results'
+      });
+    } finally {
+      setExportingChildId(null);
+    }
   }
 
   function handleChildAdded(newChild) {
@@ -265,11 +353,7 @@ export default function Home() {
 
   return (
     <Layout>
-      <div style={{ display:'flex', justifyContent:'space-between', alignItems:'center', marginBottom:28 }}>
-        <div>
-          <h1 style={{ marginBottom:4 }}>Home</h1>
-          <p>Welcome back, {profile?.name}!</p>
-        </div>
+      <div style={{ display:'flex', justifyContent:'flex-end', alignItems:'center', marginBottom:20 }}>
         <button className="btn btn-primary" onClick={() => setShowAdd(true)}>+ Add Child</button>
       </div>
 
@@ -288,10 +372,16 @@ export default function Home() {
               child={child}
               hist={histCounts[child.id] || null}
               wordCount={childWordCounts[child.id] ?? 0}
+              isSelected={activeChild?.id === child.id}
+              isSelecting={selectingId === child.id}
               isDeleting={deletingId  === child.id}
               isResetting={resettingId === child.id}
+              isExporting={exportingChildId === child.id}
               activeListName={activeListNames[child.id] ?? null}
+              onSelectUser={handleSelectActiveChild}
               onSelect={handleSelect}
+              onPractice={handlePractice}
+              onExport={handleExportChild}
               onDelete={() => handleDelete(child)}
               onReset={() => handleReset(child)}
               onEdit={() => setEditChild(child)}

@@ -108,7 +108,7 @@ export default function AdminOverview() {
       <div style={{ overflowX: 'auto' }}>
         <table style={{ width:'100%', borderCollapse:'collapse', fontSize:'0.85rem' }}>
           <thead>
-            <tr style={{ background:'#f0f0fa', textAlign:'left' }}>
+            <tr style={{ background:'var(--surface-alt)', textAlign:'left' }}>
               {['Family','Child','Active List','Progress'].map(h => (
                 <th key={h} style={{ padding:'8px 10px', border:'1px solid var(--border)',
                   fontWeight:600, color:'var(--text)', whiteSpace:'nowrap' }}>

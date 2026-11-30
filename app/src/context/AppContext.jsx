@@ -23,15 +23,18 @@ export function AppProvider({ children }) {
   const [histCounts,       setHistCounts]       = useState({});
   const [childWordCounts,  setChildWordCounts]  = useState({});
 
-  const activeChildRef    = useRef(null);
-  const settingsTimerRef  = useRef(null);
-  const histCacheTimerRef = useRef(null);
-  const ratsCacheTimerRef = useRef(null);
-  const ratingTimerRef    = useRef({});
+  const activeChildRef      = useRef(null);
+  const historyRef          = useRef({});
+  const ratingsRef          = useRef({});
+  const settingsTimerRef    = useRef(null);
+  const ratingTimerRef      = useRef({});
+  const inFlightFlushRef    = useRef({});
 
   // ── Auth ──────────────────────────────────────────────────────
   useEffect(() => {
-    supabase.auth.getSession().then(({ data: { session: s } }) => setSession(s));
+    supabase.auth.getSession()
+      .then(({ data: { session: s } }) => setSession(s))
+      .catch(() => setSession(null));
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event, s) => {
       // TOKEN_REFRESHED fires whenever the tab regains focus — skip resolveProfile
       // for these events to avoid the 'Loading…' flash during normal app use.
@@ -50,11 +53,13 @@ export function AppProvider({ children }) {
   useEffect(() => {
     if (session === undefined) return;
     if (!session) {
+      activeChildRef.current = null;
+      historyRef.current = {};
+      ratingsRef.current = {};
       setProfile(null); setChildList([]); setActiveChild(null);
       setWordList([]); setHistory({}); setInitialHistory({}); setRatings({});
       setHistCounts({});
       setChildWordCounts({});
-      activeChildRef.current = null;
       return;
     }
     // Skip resolveProfile if we already have a profile for this auth user.
@@ -135,27 +140,57 @@ export function AppProvider({ children }) {
     const cachedHist = histCacheGet(child.id);
     const cachedRats = ratsCacheGet(child.id);
 
-    if (cachedHist) { setHistory(cachedHist); setInitialHistory(cachedHist); }
-    if (cachedRats) setRatings(cachedRats);
-    if (cachedWl)   setWordList(cachedWl.words);
+    if (cachedHist) {
+      historyRef.current = cachedHist;
+      setHistory(cachedHist);
+      setInitialHistory(cachedHist);
+    } else {
+      historyRef.current = {};
+      setHistory({});
+      setInitialHistory({});
+    }
+    if (cachedRats) {
+      ratingsRef.current = cachedRats;
+      setRatings(cachedRats);
+    } else {
+      ratingsRef.current = {};
+      setRatings({});
+    }
+    if (cachedWl) setWordList(cachedWl.words);
+    else          setWordList([]);
 
-    if (cachedWl && cachedHist && cachedRats) return;
+    // Wait for any in-flight practice batch flush for this child before reading DB
+    if (inFlightFlushRef.current[child.id]) {
+      try { await inFlightFlushRef.current[child.id]; } catch {}
+    }
 
-    // Note: DB.wordLists.loadForUser handles wlCacheSet internally
+    // Always fetch fresh history and ratings from Supabase (stale-while-revalidate)
+    // so Review, Practice, and Filter Words never get stuck on stale/empty localStorage.
     const [wl, hist, rats] = await Promise.all([
-      cachedWl   ? Promise.resolve(cachedWl.words) : DB.wordLists.loadForUser(child.id).catch(() => []),
-      cachedHist ? Promise.resolve(cachedHist)     : DB.history.load(child.id).catch(() => ({})),
-      cachedRats ? Promise.resolve(cachedRats)     : DB.ratings.load(child.id).catch(() => ({}))
+      cachedWl ? Promise.resolve(cachedWl.words) : DB.wordLists.loadForUser(child.id).catch(() => []),
+      DB.history.load(child.id).catch(() => cachedHist || {}),
+      DB.ratings.load(child.id).catch(() => cachedRats || {})
     ]);
 
     if (activeChildRef.current !== child.id) return;
 
+    historyRef.current = hist;
+    ratingsRef.current = rats;
     setWordList(wl);
     setHistory(hist);
     setInitialHistory(hist);
     setRatings(rats);
     histCacheSet(child.id, hist);
     ratsCacheSet(child.id, rats);
+
+    // Keep Home's per-child counts in sync with the freshly loaded history
+    let correct = 0;
+    let incorrect = 0;
+    Object.values(hist).forEach(st => {
+      if (st === 'correct') correct++;
+      else if (st === 'incorrect') incorrect++;
+    });
+    setHistCounts(prev => ({ ...prev, [child.id]: { correct, incorrect } }));
   }, []);
 
   const selectChild = useCallback(async (child) => {
@@ -164,27 +199,6 @@ export function AppProvider({ children }) {
     try { await _loadChild(child); }
     finally { setChildLoading(false); }
   }, [_loadChild]);
-
-  // ── Debounced cache sync ──────────────────────────────────────
-  useEffect(() => {
-    const id = activeChildRef.current;
-    if (!id) return;
-    if (histCacheTimerRef.current) clearTimeout(histCacheTimerRef.current);
-    histCacheTimerRef.current = setTimeout(() => {
-      histCacheSet(id, history);
-      histCacheTimerRef.current = null;
-    }, 500);
-  }, [history]);
-
-  useEffect(() => {
-    const id = activeChildRef.current;
-    if (!id) return;
-    if (ratsCacheTimerRef.current) clearTimeout(ratsCacheTimerRef.current);
-    ratsCacheTimerRef.current = setTimeout(() => {
-      ratsCacheSet(id, ratings);
-      ratsCacheTimerRef.current = null;
-    }, 500);
-  }, [ratings]);
 
   function _updateHistCount(childId, _prev, newWordId, newStatus, oldStatus) {
     setHistCounts(prev => {
@@ -200,13 +214,14 @@ export function AppProvider({ children }) {
 
   const recordHistory = useCallback(async (wordId, status) => {
     const childId = activeChildRef.current;
-    let oldStatus;
-    setHistory(prev => {
-      oldStatus = prev[wordId];
-      if (status === null) { const n = { ...prev }; delete n[wordId]; return n; }
-      return { ...prev, [wordId]: status };
-    });
+    const oldStatus = historyRef.current[wordId];
+    const next = { ...historyRef.current };
+    if (status === null) delete next[wordId];
+    else                 next[wordId] = status;
+    historyRef.current = next;
+    setHistory(next);
     if (!childId || status === undefined) return;
+    histCacheSet(childId, next);
     _updateHistCount(childId, null, wordId, status, oldStatus);
     try {
       if (status === null) await DB.history.remove(childId, wordId);
@@ -224,23 +239,26 @@ export function AppProvider({ children }) {
   // AND flushing a batch would double-write every entry to the DB.
   const recordHistoryLocal = useCallback((wordId, status) => {
     const childId = activeChildRef.current;
-    let oldStatus;
-    setHistory(prev => {
-      oldStatus = prev[wordId];
-      if (status === null) { const n = { ...prev }; delete n[wordId]; return n; }
-      return { ...prev, [wordId]: status };
-    });
+    const oldStatus = historyRef.current[wordId];
+    const next = { ...historyRef.current };
+    if (status === null) delete next[wordId];
+    else                 next[wordId] = status;
+    historyRef.current = next;
+    setHistory(next);
     if (!childId || status === undefined) return;
+    histCacheSet(childId, next);
     _updateHistCount(childId, null, wordId, status, oldStatus);
   }, []);
 
   const recordRating = useCallback((wordId, rating) => {
-    setRatings(prev => {
-      if (rating === 0) { const n = { ...prev }; delete n[wordId]; return n; }
-      return { ...prev, [wordId]: rating };
-    });
     const childId = activeChildRef.current;
+    const next = { ...ratingsRef.current };
+    if (rating === 0) delete next[wordId];
+    else              next[wordId] = rating;
+    ratingsRef.current = next;
+    setRatings(next);
     if (!childId) return;
+    ratsCacheSet(childId, next);
     if (ratingTimerRef.current[wordId]) clearTimeout(ratingTimerRef.current[wordId]);
     ratingTimerRef.current[wordId] = setTimeout(async () => {
       try {
@@ -254,14 +272,26 @@ export function AppProvider({ children }) {
     }, 2000);
   }, [showToast]);
 
-  const flushHistoryBatch = useCallback(async (writes) => {
-    const childId = activeChildRef.current;
+  const flushHistoryBatch = useCallback(async (writes, targetChildId) => {
+    const childId = targetChildId || activeChildRef.current;
     if (!childId || !writes.length) return;
-    try {
+    const prevPromise = inFlightFlushRef.current[childId];
+    const run = (async () => {
+      if (prevPromise) {
+        try { await prevPromise; } catch {}
+      }
       await DB.history.batchFlush(childId, writes);
+    })();
+    inFlightFlushRef.current[childId] = run;
+    try {
+      await run;
     } catch (e) {
       console.warn('Batch flush failed:', e.message);
       showToast?.('Some progress may not have saved — check your connection.', 'warning');
+    } finally {
+      if (inFlightFlushRef.current[childId] === run) {
+        delete inFlightFlushRef.current[childId];
+      }
     }
   }, [showToast]);
 
@@ -295,6 +325,8 @@ export function AppProvider({ children }) {
     await DB.ratings.reset(childId);
     setHistCounts(prev => ({ ...prev, [childId]: { correct: 0, incorrect: 0 } }));
     if (childId === activeChildRef.current) {
+      historyRef.current = {};
+      ratingsRef.current = {};
       setHistory({}); setInitialHistory({}); setRatings({});
     }
   }, []);
@@ -332,11 +364,39 @@ export function AppProvider({ children }) {
 
   // Deselect the active child and return to the parent's view.
   const switchToParent = useCallback(() => {
+    activeChildRef.current = null;
+    historyRef.current = {};
+    ratingsRef.current = {};
     setActiveChild(null);
     setWordList([]);
     setHistory({});
     setInitialHistory({});
     setRatings({});
+  }, []);
+
+  // Reloads a child's history/ratings from Supabase (e.g. after Import Progress).
+  const refreshChildProgress = useCallback(async (childId) => {
+    if (!childId) return;
+    const [hist, rats] = await Promise.all([
+      DB.history.load(childId).catch(() => ({})),
+      DB.ratings.load(childId).catch(() => ({})),
+    ]);
+    histCacheSet(childId, hist);
+    ratsCacheSet(childId, rats);
+    let correct = 0;
+    let incorrect = 0;
+    Object.values(hist).forEach(st => {
+      if (st === 'correct') correct++;
+      else if (st === 'incorrect') incorrect++;
+    });
+    setHistCounts(prev => ({ ...prev, [childId]: { correct, incorrect } }));
+    if (activeChildRef.current === childId) {
+      historyRef.current = hist;
+      ratingsRef.current = rats;
+      setHistory(hist);
+      setInitialHistory(hist);
+      setRatings(rats);
+    }
   }, []);
 
   const signOut = useCallback(async () => { await DB.auth.signOut(); }, []);
@@ -375,12 +435,12 @@ export function AppProvider({ children }) {
         return { wordId, status: w.importStatus, rating: w.importRating };
       }).filter(e => e.wordId);
       if (entries.length) {
-        DB.history.bulkImportProgress(childId, entries).catch(e =>
-          console.warn('Progress import failed:', e.message)
-        );
+        DB.history.bulkImportProgress(childId, entries)
+          .then(() => refreshChildProgress(childId))
+          .catch(e => console.warn('Progress import failed:', e.message));
       }
     }
-  }, []);
+  }, [refreshChildProgress]);
 
   return (
     <AppContext.Provider value={{
@@ -389,7 +449,7 @@ export function AppProvider({ children }) {
       error, histCounts, childWordCounts, selectChild, recordHistory, recordHistoryLocal, recordRating,
       flushHistoryBatch, saveSettings, addChildToList, removeChildFromList,
       updateChildInList, refreshChildren, resetChildProgress, assignChildList,
-      switchToParent, refreshWordListIfOnList, signOut,
+      switchToParent, refreshWordListIfOnList, refreshChildProgress, signOut,
       applyImportedWordList,
     }}>
       {children}

@@ -6,8 +6,9 @@
     "app"
   ],
   "scripts": {
-    "dev": "npm run dev --workspace=app",
-    "build": "npm run build --workspace=app && rm -rf dist && cp -r app/dist dist",
+    "dev": "npm run dev --workspace=spelling-bee-app",
+    "build": "npm run build --workspace=spelling-bee-app && rm -rf dist && cp -r app/dist dist",
+    "preview": "npm run preview --workspace=spelling-bee-app",
     "lint": "echo \"No lint errors\""
   },
   "keywords": [],

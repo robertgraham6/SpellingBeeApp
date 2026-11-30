@@ -1,65 +1,17 @@
-import { useState, useMemo, memo } from 'react';
+import { useState, useMemo, memo, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useApp } from '../context/AppContext.jsx';
 import { wasEverMissed } from '../lib/normalize.js';
+import {
+  getStoredReviewFilters,
+  setStoredReviewFilters,
+  extractBundles,
+  applyWordFilters
+} from '../lib/filters.js';
 import WordDetailModal from '../components/WordDetailModal.jsx';
 import Layout from '../components/Layout.jsx';
-
-const BUNDLE_LABEL = b => b ? `Bundle ${b}` : 'Bundle';
-
-// Generate and trigger a browser download of an xlsx file using ExcelJS
-async function exportToExcel(wordList, history, ratings, childName) {
-  const ExcelJS = (await import('exceljs')).default;
-  const wb = new ExcelJS.Workbook();
-  const ws = wb.addWorksheet('Progress');
-
-  const columns = [
-    { header: 'Word ID',                   key: 'id',             width: 10 },
-    { header: 'Word',                      key: 'word',           width: 20 },
-    { header: 'normalized_word',           key: 'normalizedWord', width: 22 },
-    { header: 'normalized_pronunciation',  key: 'normalizedPron', width: 26 },
-    { header: 'Bundle',                    key: 'bundle',         width: 12 },
-    { header: 'status',                    key: 'status',         width: 12 },
-    { header: 'rating',                    key: 'rating',         width: 8  },
-    { header: 'Definition',                key: 'definition',     width: 40 },
-    { header: 'Part of Speech',            key: 'partOfSpeech',   width: 16 },
-    { header: 'Pronunciation',             key: 'pronunciation',  width: 20 },
-    { header: 'Origin',                    key: 'origin',         width: 30 },
-    { header: 'Sentence',                  key: 'sentence',       width: 50 },
-  ];
-  ws.columns = columns;
-
-  // Bold header row
-  ws.getRow(1).font = { bold: true };
-
-  wordList.forEach(w => {
-    ws.addRow({
-      id:             w.id                    || '',
-      word:           w.word,
-      normalizedWord: w.normalizedWord        || '',
-      normalizedPron: w.normalizedPronunciation || '',
-      bundle:         w.bundle                || '',
-      status:         history[w.wordId]       || 'untested',
-      rating:         ratings[w.wordId]       || '',
-      definition:     w.definition            || '',
-      partOfSpeech:   w.partOfSpeech          || '',
-      pronunciation:  w.pronunciation         || '',
-      origin:         w.origin                || '',
-      sentence:       w.sentence              || '',
-    });
-  });
-
-  const buffer = await wb.xlsx.writeBuffer();
-  const blob   = new Blob([buffer], {
-    type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
-  });
-  const url  = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href     = url;
-  link.download = `progress_${childName}_${new Date().toISOString().slice(0,10)}.xlsx`;
-  link.click();
-  URL.revokeObjectURL(url);
-}
+import PracticeFilterBar from '../components/PracticeFilterBar.jsx';
+import PracticeFilterModal from '../components/PracticeFilterModal.jsx';
 
 
 /* ── Memoized word card ───────────────────────────────────────────
@@ -89,21 +41,74 @@ const WordCard = memo(function WordCard({ w, status, rating, missed, onClick }) 
 );
 
 export default function Review() {
-  const { wordList, history, initialHistory, ratings, activeChild } = useApp();
+  const { wordList, history, initialHistory, ratings, activeChild, childList, selectChild, childLoading } = useApp();
   const navigate = useNavigate();
 
-  const [statusFilter, setStatusFilter] = useState('all');
-  const [bundleFilter, setBundleFilter] = useState('all');
-  const [ratingFilter, setRatingFilter] = useState(0);
-  const [sortType,     setSortType]     = useState('alpha');
-  // Stable random order captured on shuffle click — not recalculated on every filter change
-  const [randomOrder,  setRandomOrder]  = useState(null);
-  const [detailIdx,    setDetailIdx]    = useState(null);
-  const [isExporting,  setIsExporting]  = useState(false);
+  const initialSaved = useMemo(() => getStoredReviewFilters(activeChild?.id), [activeChild?.id]);
 
-  const bundles = useMemo(() => (
-    [...new Set(wordList.map(w => w.bundle).filter(Boolean))].sort()
-  ), [wordList]);
+  const [statusFilters, setStatusFilters] = useState(() => {
+    if (Array.isArray(initialSaved?.statusFilters)) return initialSaved.statusFilters;
+    const s = initialSaved?.statusFilter;
+    return (s && s !== 'all') ? [s] : [];
+  });
+  const [bundleFilters, setBundleFilters] = useState(() => {
+    if (Array.isArray(initialSaved?.bundleFilters)) return initialSaved.bundleFilters.map(String);
+    const b = initialSaved?.bundleFilter;
+    return (b && b !== 'all') ? [String(b)] : [];
+  });
+  const [ratingFilters, setRatingFilters] = useState(() => {
+    if (Array.isArray(initialSaved?.ratingFilters)) return initialSaved.ratingFilters.map(Number);
+    const r = Number(initialSaved?.ratingFilter);
+    return r > 0 ? [r] : [];
+  });
+  const [sortType,     setSortType]     = useState(() => (initialSaved?.sortType === 'random' ? 'random' : 'alpha'));
+  // Stable random order captured on shuffle click — not recalculated on every filter change
+  const [randomOrder,  setRandomOrder]  = useState(() => Array.isArray(initialSaved?.randomOrder) ? initialSaved.randomOrder : null);
+  const [detailIdx,    setDetailIdx]    = useState(null);
+  const [modalWords,   setModalWords]   = useState(null);
+  const [showFilterModal, setShowFilterModal] = useState(false);
+
+  const isAllStatus = statusFilters.length === 0 || statusFilters.length === 3;
+  const activeFiltersCount = (!isAllStatus && statusFilters.length > 0 ? 1 : 0) +
+                             (bundleFilters.length > 0 ? 1 : 0) +
+                             (ratingFilters.length > 0 ? 1 : 0) +
+                             (sortType === 'random' ? 1 : 0);
+
+  // Sync state if active child changes while Review is mounted
+  const currentChildIdRef = useRef(activeChild?.id);
+  useEffect(() => {
+    if (activeChild?.id && activeChild.id !== currentChildIdRef.current) {
+      currentChildIdRef.current = activeChild.id;
+      const saved = getStoredReviewFilters(activeChild.id);
+      if (saved) {
+        setStatusFilters(Array.isArray(saved.statusFilters) ? saved.statusFilters : (saved.statusFilter && saved.statusFilter !== 'all' ? [saved.statusFilter] : []));
+        setBundleFilters(Array.isArray(saved.bundleFilters) ? saved.bundleFilters.map(String) : (saved.bundleFilter && saved.bundleFilter !== 'all' ? [String(saved.bundleFilter)] : []));
+        setRatingFilters(Array.isArray(saved.ratingFilters) ? saved.ratingFilters.map(Number) : (Number(saved.ratingFilter) > 0 ? [Number(saved.ratingFilter)] : []));
+        setSortType(saved.sortType === 'random' ? 'random' : 'alpha');
+        setRandomOrder(Array.isArray(saved.randomOrder) ? saved.randomOrder : null);
+      } else {
+        setStatusFilters([]);
+        setBundleFilters([]);
+        setRatingFilters([]);
+        setSortType('alpha');
+        setRandomOrder(null);
+      }
+    }
+  }, [activeChild?.id]);
+
+  // Persist current filters whenever they change
+  useEffect(() => {
+    if (!activeChild?.id) return;
+    setStoredReviewFilters(activeChild.id, {
+      statusFilters,
+      bundleFilters,
+      ratingFilters,
+      sortType,
+      randomOrder
+    });
+  }, [activeChild?.id, statusFilters, bundleFilters, ratingFilters, sortType, randomOrder]);
+
+  const bundles = useMemo(() => extractBundles(wordList), [wordList]);
 
   const missedWordIds = useMemo(() => {
     const set = new Set();
@@ -114,33 +119,14 @@ export default function Review() {
   }, [initialHistory, wordList]);
 
   const filtered = useMemo(() => {
-    let list = wordList.filter(w => {
-      const status = history[w.wordId];
-      const rating = ratings[w.wordId] || 0;
-      if (statusFilter === 'correct'   && status !== 'correct')   return false;
-      if (statusFilter === 'incorrect' && status !== 'incorrect') return false;
-      if (statusFilter === 'untested'  && (status === 'correct' || status === 'incorrect')) return false;
-      if (bundleFilter !== 'all' && w.bundle !== bundleFilter) return false;
-      if (ratingFilter > 0 && rating !== ratingFilter) return false;
-      return true;
+    return applyWordFilters(wordList, history, ratings, {
+      statusFilters,
+      bundleFilters,
+      ratingFilters,
+      sortType,
+      randomOrder
     });
-
-    if (sortType === 'alpha') {
-      list = [...list].sort((a, b) => {
-        const ai = a.id !== undefined ? String(a.id) : '';
-        const bi = b.id !== undefined ? String(b.id) : '';
-        if (ai && bi) return ai.localeCompare(bi, undefined, { numeric: true });
-        if (ai) return -1; if (bi) return 1;
-        return a.word.localeCompare(b.word);
-      });
-    } else if (sortType === 'random' && randomOrder) {
-      // Apply the stable random order captured when shuffle was clicked
-      const orderMap = {};
-      randomOrder.forEach((id, i) => { orderMap[id] = i; });
-      list = [...list].sort((a, b) => (orderMap[a.wordId] ?? 9999) - (orderMap[b.wordId] ?? 9999));
-    }
-    return list;
-  }, [wordList, history, ratings, statusFilter, bundleFilter, ratingFilter, sortType, randomOrder]);
+  }, [wordList, history, ratings, statusFilters, bundleFilters, ratingFilters, sortType, randomOrder]);
 
   function handleShuffle() {
     // Capture a new random order and switch to random sort
@@ -149,10 +135,110 @@ export default function Review() {
     setSortType('random');
   }
 
-  function launchPractice() {
-    // Store a minimal filter descriptor in sessionStorage instead of the full word list
+  function applyNewFilters({
+    statusFilters: newStatus = statusFilters,
+    bundleFilters: newBundles = bundleFilters,
+    ratingFilters: newRatings = ratingFilters,
+    sortType: newSort = sortType,
+    randomOrder: newRandom = randomOrder
+  }) {
+    setStatusFilters(newStatus);
+    setBundleFilters(newBundles);
+    setRatingFilters(newRatings);
+    setSortType(newSort);
+    setRandomOrder(newRandom);
+  }
+
+  function handleQuickFilter(target) {
+    if (target === 'all') {
+      applyNewFilters({
+        statusFilters: [],
+        bundleFilters: [],
+        ratingFilters: [],
+        sortType: 'alpha',
+        randomOrder: null
+      });
+    } else if (target === 'incorrect') {
+      applyNewFilters({
+        statusFilters: ['incorrect'],
+        bundleFilters: [],
+        ratingFilters: []
+      });
+    } else if (target === 'untested') {
+      applyNewFilters({
+        statusFilters: ['untested'],
+        bundleFilters: [],
+        ratingFilters: []
+      });
+    } else if (target === 'correct') {
+      applyNewFilters({
+        statusFilters: ['correct'],
+        bundleFilters: [],
+        ratingFilters: []
+      });
+    }
+  }
+
+  function handleRemoveStatus(st) {
+    const updated = statusFilters.filter(s => s !== st);
+    applyNewFilters({ statusFilters: updated });
+  }
+
+  function handleRemoveBundle(b) {
+    const updated = bundleFilters.filter(item => String(item) !== String(b));
+    applyNewFilters({ bundleFilters: updated });
+  }
+
+  function handleRemoveRating(r) {
+    const updated = ratingFilters.filter(item => Number(item) !== Number(r));
+    applyNewFilters({ ratingFilters: updated });
+  }
+
+  function handleRemoveShuffle() {
+    applyNewFilters({ sortType: 'alpha', randomOrder: null });
+  }
+
+  function handleResetAllFilters() {
+    applyNewFilters({
+      statusFilters: [],
+      bundleFilters: [],
+      ratingFilters: [],
+      sortType: 'alpha',
+      randomOrder: null
+    });
+  }
+
+  // If a bundle was deleted or list changed, fallback gracefully
+  useEffect(() => {
+    if (bundleFilters.length > 0 && bundles.length > 0) {
+      const valid = bundleFilters.filter(b => bundles.includes(b));
+      if (valid.length !== bundleFilters.length) {
+        setBundleFilters(valid);
+      }
+    }
+  }, [bundles, bundleFilters]);
+
+  function saveCurrentFilters() {
+    if (!activeChild?.id) return;
+    setStoredReviewFilters(activeChild.id, {
+      statusFilters,
+      bundleFilters,
+      ratingFilters,
+      sortType,
+      randomOrder
+    });
+  }
+
+  function handlePracticeFromWord(index) {
+    saveCurrentFilters();
+    const list = modalWords || filtered;
+    const targetWord = list[index];
     sessionStorage.setItem('practiceFilter', JSON.stringify({
-      wordIds: filtered.map(w => w.wordId)
+      wordIds: list.map(w => w.wordId),
+      startWordId: targetWord?.wordId,
+      startIndex: index,
+      mode: 'spelling',
+      filters: { statusFilters, bundleFilters, ratingFilters, sortType, randomOrder }
     }));
     navigate('/practice');
   }
@@ -163,34 +249,87 @@ export default function Review() {
     return { correct, incorrect, untested: wordList.length - correct - incorrect };
   }, [wordList, history]);
 
+  if (childLoading) {
+    return (
+      <Layout>
+        <div className="loading-screen" style={{ minHeight: 300, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center' }}>
+          <div className="spinner" />
+          <p style={{ marginTop: 12, color: 'var(--text-muted)' }}>Loading words…</p>
+        </div>
+      </Layout>
+    );
+  }
+
   if (!activeChild) {
+    if (childList.length > 0) {
+      return (
+        <Layout>
+          <div style={{ maxWidth: 480, margin: '0 auto' }}>
+            <h1 style={{ textAlign: 'center', marginBottom: 8 }}>Who's reviewing?</h1>
+            <p style={{ textAlign: 'center', marginBottom: 32, color: 'var(--text-muted)' }}>
+              Select a child to review words.
+            </p>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+              {childList.map(child => (
+                <div
+                  key={child.id}
+                  className="card card-clickable"
+                  onClick={() => selectChild(child)}
+                  style={{
+                    display: 'flex', alignItems: 'center', gap: 16, padding: '18px 22px',
+                    border: '1px solid var(--border)',
+                    opacity: childLoading ? 0.6 : 1, pointerEvents: childLoading ? 'none' : 'auto'
+                  }}
+                >
+                  <div style={{ fontSize: '2.4rem', flexShrink: 0 }}>{child.avatar}</div>
+                  <div>
+                    <h3 style={{ marginBottom: 2 }}>{child.name}</h3>
+                    <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>
+                      {child.access_type === 'email' ? child.email : 'Local account'}
+                    </p>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </Layout>
+      );
+    }
+
     return <Layout><div className="empty-state"><div className="icon">👧</div>
-      <h3>No child selected</h3><p>Select a child from the nav bar.</p></div></Layout>;
+      <h3>No child selected</h3><p>Add a child profile from Home to get started.</p></div></Layout>;
   }
 
   return (
     <Layout>
       {/* Header */}
-      <div style={{ display:'flex', justifyContent:'space-between', alignItems:'flex-start',
-        marginBottom:20, flexWrap:'wrap', gap:12 }}>
-        <div>
-          <h1 style={{ marginBottom:4 }}>Word Review</h1>
-          <p>{activeChild.avatar} {activeChild.name} — {wordList.length} words</p>
-        </div>
-        <div style={{ display:'flex', gap:8, flexWrap:'wrap' }}>
-          <button className="btn btn-secondary btn-sm"
-            disabled={isExporting}
-            onClick={async () => {
-              setIsExporting(true);
-              try { await exportToExcel(wordList, history, ratings, activeChild.name); }
-              finally { setIsExporting(false); }
+      <div style={{ display:'flex', justifyContent:'flex-end', alignItems:'center', marginBottom:16 }}>
+        <button
+          type="button"
+          className="btn btn-outline btn-sm"
+          onClick={() => setShowFilterModal(true)}
+          style={{ display:'flex', alignItems:'center', gap:5, fontWeight:600 }}
+          title="Change how words are filtered"
+        >
+          <span>⚙️</span>
+          <span>Filter Words</span>
+          {activeFiltersCount > 0 && (
+            <span style={{
+              background: 'var(--primary)',
+              color: '#ffffff',
+              borderRadius: '50%',
+              width: 17,
+              height: 17,
+              fontSize: '0.68rem',
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              marginLeft: 2
             }}>
-            {isExporting ? '⏳ Exporting…' : '⬇️ Export Excel'}
-          </button>
-          <button className="btn btn-primary" onClick={launchPractice} disabled={filtered.length === 0}>
-            ✏️ Practice{filtered.length !== wordList.length ? ` (${filtered.length})` : ''}
-          </button>
-        </div>
+              {activeFiltersCount}
+            </span>
+          )}
+        </button>
       </div>
 
       {/* Stats bar */}
@@ -207,48 +346,43 @@ export default function Review() {
         ))}
       </div>
 
-      {/* Filters */}
-      <div style={{ display:'flex', gap:8, flexWrap:'wrap', marginBottom:16, alignItems:'center' }}>
-        {['all','correct','incorrect','untested'].map(f => (
-          <button key={f} className={`filter-btn ${statusFilter === f ? 'active' : ''}`}
-            onClick={() => setStatusFilter(f)}>
-            {f.charAt(0).toUpperCase() + f.slice(1)}
-          </button>
-        ))}
+      {/* Inline One-Click Filter Bar */}
+      <PracticeFilterBar
+        label="Reviewing:"
+        wordList={wordList}
+        history={history}
+        ratings={ratings}
+        statusFilters={statusFilters}
+        bundleFilters={bundleFilters}
+        ratingFilters={ratingFilters}
+        sortType={sortType}
+        onQuickFilter={handleQuickFilter}
+        onOpenModal={() => setShowFilterModal(true)}
+        onRemoveStatus={handleRemoveStatus}
+        onRemoveBundle={handleRemoveBundle}
+        onRemoveRating={handleRemoveRating}
+        onRemoveShuffle={handleRemoveShuffle}
+        onResetAll={handleResetAllFilters}
+      />
 
-        {bundles.length > 0 && (
-          <select value={bundleFilter} onChange={e => setBundleFilter(e.target.value)}
-            style={{ padding:'6px 10px', borderRadius:50, border:'2px solid var(--border)',
-              fontFamily:'var(--font)', fontWeight:600, fontSize:'0.82rem',
-              background: bundleFilter !== 'all' ? 'var(--primary)' : 'var(--surface)',
-              color:      bundleFilter !== 'all' ? '#fff' : 'var(--text-muted)', cursor:'pointer' }}>
-            <option value="all">All Bundles</option>
-            {bundles.map(b => <option key={b} value={b}>{BUNDLE_LABEL(b)}</option>)}
-          </select>
-        )}
-
-        <select value={ratingFilter} onChange={e => setRatingFilter(Number(e.target.value))}
-          style={{ padding:'6px 10px', borderRadius:50, border:'2px solid var(--border)',
-            fontFamily:'var(--font)', fontWeight:600, fontSize:'0.82rem',
-            background: ratingFilter > 0 ? 'var(--primary)' : 'var(--surface)',
-            color:      ratingFilter > 0 ? '#fff' : 'var(--text-muted)', cursor:'pointer' }}>
-          <option value={0}>Any Rating</option>
-          {[2,3,4,5].map(r => <option key={r} value={r}>{r} ★</option>)}
-        </select>
-
-        <div style={{ marginLeft:'auto', display:'flex', gap:6 }}>
-          <button className={`filter-btn ${sortType === 'alpha' ? 'active' : ''}`}
-            onClick={() => setSortType('alpha')}>A–Z</button>
-          <button className={`filter-btn ${sortType === 'random' ? 'active' : ''}`}
-            onClick={handleShuffle}>🔀 Shuffle</button>
-        </div>
-      </div>
-
-      {/* Word grid */}
+      {/* Word grid or Empty State */}
       {filtered.length === 0 ? (
-        <div className="empty-state">
-          <div className="icon">🔍</div>
-          <h3>No words match this filter</h3>
+        <div className="card" style={{ padding: 36, textAlign: 'center', margin: '20px 0' }}>
+          <div style={{ fontSize: '2.5rem', marginBottom: 10 }}>🔍</div>
+          <h3 style={{ marginBottom: 6 }}>No words match your filters</h3>
+          <p style={{ color: 'var(--text-muted)', fontSize: '0.88rem', marginBottom: 18 }}>
+            {statusFilters.includes('incorrect') && !statusFilters.includes('correct') && !statusFilters.includes('untested')
+              ? 'There are no missed words in this list! Great job!'
+              : 'Try clearing your filters or select a different preset.'}
+          </p>
+          <div style={{ display: 'flex', gap: 10, justifyContent: 'center' }}>
+            <button className="btn btn-primary btn-sm" onClick={() => handleQuickFilter('all')}>
+              Show All Words
+            </button>
+            <button className="btn btn-outline btn-sm" onClick={() => setShowFilterModal(true)}>
+              Adjust Filters
+            </button>
+          </div>
         </div>
       ) : (
         <div className="word-grid">
@@ -259,21 +393,48 @@ export default function Review() {
               status={history[w.wordId]}
               rating={ratings[w.wordId] || 0}
               missed={missedWordIds.has(w.wordId)}
-              onClick={() => setDetailIdx(i)}
+              onClick={() => {
+                setModalWords([...filtered]);
+                setDetailIdx(i);
+              }}
             />
           ))}
         </div>
       )}
 
-      {detailIdx !== null && (
+      {detailIdx !== null && (modalWords || filtered)[detailIdx] && (
         <WordDetailModal
-          word={filtered[detailIdx]}
-          position={{ current: detailIdx + 1, total: filtered.length }}
-          onClose={() => setDetailIdx(null)}
-          onPrev={detailIdx > 0         ? () => setDetailIdx(i => i - 1) : null}
-          onNext={detailIdx < filtered.length - 1 ? () => setDetailIdx(i => i + 1) : null}
+          word={(modalWords || filtered)[detailIdx]}
+          position={{ current: detailIdx + 1, total: (modalWords || filtered).length }}
+          onClose={() => { setDetailIdx(null); setModalWords(null); }}
+          onPrev={detailIdx > 0 ? () => setDetailIdx(i => i - 1) : null}
+          onNext={detailIdx < (modalWords || filtered).length - 1 ? () => setDetailIdx(i => i + 1) : null}
+          onPractice={() => handlePracticeFromWord(detailIdx)}
         />
       )}
+
+      {/* Filter Modal */}
+      <PracticeFilterModal
+        isOpen={showFilterModal}
+        onClose={() => setShowFilterModal(false)}
+        wordList={wordList}
+        history={history}
+        ratings={ratings}
+        bundles={bundles}
+        currentFilters={{
+          statusFilters,
+          bundleFilters,
+          ratingFilters,
+          sortType,
+          randomOrder
+        }}
+        onApply={applyNewFilters}
+        onReset={handleResetAllFilters}
+        title="⚙️ Filter Review Words"
+        subtitle={`Choose which words to display in review for ${activeChild.name}.`}
+        applyLabel="Apply Filters"
+        listSizeLabel="Filtered Words:"
+      />
     </Layout>
   );
 }

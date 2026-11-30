@@ -34,7 +34,7 @@ function parseProgressFile(data) {
 }
 
 export default function ImportProgress() {
-  const { childList, activeChild, wordList } = useApp();
+  const { childList, activeChild, wordList, refreshChildProgress } = useApp();
   const [selectedChildId, setSelectedChildId] = useState('');
   const [entries, setEntries]     = useState(null);
   const [fileName, setFileName]   = useState('');
@@ -84,10 +84,14 @@ export default function ImportProgress() {
     if (!entries || !targetChildId) return;
     setImporting(true); setError(''); setResult('');
     try {
-      // Build a lookup: sourceId → wordId, and normKey → wordId from current wordList
+      const targetWords = (targetChildId === activeChild?.id && wordList.length > 0)
+        ? wordList
+        : await DB.wordLists.loadForUser(targetChildId);
+
+      // Build a lookup: sourceId → wordId, and normKey → wordId from target child's wordList
       const sourceMap = {};
       const normMap   = {};
-      wordList.forEach(w => {
+      (targetWords || []).forEach(w => {
         if (w.id)              sourceMap[String(w.id)] = w.wordId;
         if (w.normalizedWord)  {
           const key = w.normalizedPronunciation
@@ -110,6 +114,7 @@ export default function ImportProgress() {
       }
 
       await DB.history.bulkImportProgress(targetChildId, toImport);
+      await refreshChildProgress(targetChildId);
       const statusCount = toImport.filter(e => e.status).length;
       const ratingCount = toImport.filter(e => e.rating).length;
       setResult(`✅ Imported progress for ${toImport.length} words — ${statusCount} status updates, ${ratingCount} rating updates.`);
@@ -232,14 +237,14 @@ export default function ImportProgress() {
 
       {error && (
         <div style={{ padding: '12px 16px', borderRadius: 8, marginBottom: 16,
-          background: '#ffecec', color: 'var(--danger)', border: '1px solid var(--danger)',
+          background: 'var(--danger-light)', color: 'var(--danger)', border: '1px solid var(--danger)',
           fontWeight: 600, fontSize: '0.88rem' }}>
           ⚠️ {error}
         </div>
       )}
       {result && (
         <div style={{ padding: '12px 16px', borderRadius: 8, marginBottom: 16,
-          background: '#e3fff2', color: 'var(--secondary)', border: '1px solid var(--secondary)',
+          background: 'var(--secondary-light)', color: 'var(--secondary)', border: '1px solid var(--secondary)',
           fontWeight: 600, fontSize: '0.88rem' }}>
           {result}
         </div>

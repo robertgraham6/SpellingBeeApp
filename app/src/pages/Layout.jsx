@@ -3,10 +3,12 @@ import { useNavigate, useLocation } from 'react-router-dom';
 import { useApp } from '../context/AppContext.jsx';
 
 const NAV_ITEMS = [
-  { path: '/home',       label: 'Home',      emoji: '🏠' },
-  { path: '/word-lists', label: 'Word Lists', emoji: '📚' },
-  { path: '/review',     label: 'Review',     emoji: '🔍' },
-  { path: '/practice',   label: 'Practice',   emoji: '🐝' },
+  { path: '/home',            label: 'Home',            emoji: '🏠' },
+  { path: '/word-lists',      label: 'Word Lists',      lines: ['Word', 'Lists'],     emoji: '📚' },
+  { path: '/review',          label: 'Review',          emoji: '🔍' },
+  { path: '/practice',        label: 'Practice',        emoji: '🐝' },
+  { path: '/export-results',  label: 'Export Results',  lines: ['Export', 'Results'], emoji: '📊' },
+  { path: '/import-progress', label: 'Import Progress', lines: ['Import', 'Progress'], emoji: '📥' },
 ];
 
 function AccountSwitcher({ profile, activeChild, childList, onSelectChild, onSwitchToParent, onSignOut }) {
@@ -131,7 +133,7 @@ export default function Layout({ children }) {
       <nav style={{
         background: 'var(--surface)',
         borderBottom: '1px solid var(--border)',
-        boxShadow: '0 2px 8px rgba(108,92,231,0.08)',
+        boxShadow: 'var(--shadow-sm)',
         position: 'sticky', top: 0, zIndex: 100,
       }}>
         <div style={{

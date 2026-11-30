@@ -81,5 +81,5 @@ export function applyNormalization(words) {
  */
 export function wasEverMissed(word, initialHistory) {
   const entry = initialHistory?.[word.wordId];
-  return entry?.status === 'incorrect';
+  return entry === 'incorrect' || entry?.status === 'incorrect';
 }

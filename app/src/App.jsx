@@ -13,6 +13,7 @@ const WordLists = lazy(() => import('./pages/WordLists.jsx'));
 const Review    = lazy(() => import('./pages/Review.jsx'));
 const Practice       = lazy(() => import('./pages/Practice.jsx'));
 const ImportProgress = lazy(() => import('./pages/ImportProgress.jsx'));
+const ExportResults  = lazy(() => import('./pages/ExportResults.jsx'));
 
 function PageSpinner() {
   return (
@@ -49,6 +50,7 @@ export default function App() {
             <Route path="/review"     element={<AuthGuard><Review /></AuthGuard>} />
             <Route path="/practice"        element={<AuthGuard><Practice /></AuthGuard>} />
             <Route path="/import-progress" element={<AuthGuard><ImportProgress /></AuthGuard>} />
+            <Route path="/export-results"  element={<AuthGuard><ExportResults /></AuthGuard>} />
 
             {/* Default */}
             <Route path="/" element={<DefaultRedirect />} />

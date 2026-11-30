@@ -31,35 +31,38 @@ export function getAudioFilename(word) {
 export function getAudioCandidateUrls(word) {
   if (!word) return [];
 
-  const filename = getAudioFilename(word);
-  if (!filename) return [];
-
   const urls = [];
 
-  // If word object already has an explicit full URL audio link (e.g., from DB)
-  if (typeof word === 'object' && word.audioLink && /^https?:\/\//i.test(word.audioLink)) {
-    urls.push(word.audioLink);
+  // 1. Direct audio_link column from database / override (Top Priority)
+  if (typeof word === 'object' && word) {
+    const rawLink = word.audioLink || word.audio_link || word.baseAudioLink;
+    if (typeof rawLink === 'string' && /^https?:\/\//i.test(rawLink.trim())) {
+      urls.push(rawLink.trim());
+    }
+  } else if (typeof word === 'string' && /^https?:\/\//i.test(word.trim())) {
+    urls.push(word.trim());
   }
 
-  // Primary candidates using https://spellingbeetest.online
-  urls.push(`${AUDIO_BASE_URL}/${filename}`);
-  urls.push(`${AUDIO_BASE_URL}/audio/${filename}`);
+  // 2. Filename-based URLs as fallback (spellingbeetest.online and local server)
+  const filename = getAudioFilename(word);
+  if (filename) {
+    urls.push(`${AUDIO_BASE_URL}/${filename}`);
+    urls.push(`${AUDIO_BASE_URL}/audio/${filename}`);
 
-  // If filename had pronunciation, also try the base word without pronunciation
-  const rawWord = typeof word === 'string' ? word : (word.normalizedWord || word.word || '');
-  const baseOnly = normalizeWord(rawWord).replace(/[^a-z0-9_\-]/g, '');
-  if (baseOnly && filename !== `${baseOnly}.mp3`) {
-    urls.push(`${AUDIO_BASE_URL}/${baseOnly}.mp3`);
-    urls.push(`${AUDIO_BASE_URL}/audio/${baseOnly}.mp3`);
+    const rawWord = typeof word === 'string' ? word : (word.normalizedWord || word.word || '');
+    const baseOnly = normalizeWord(rawWord).replace(/[^a-z0-9_\-]/g, '');
+    if (baseOnly && filename !== `${baseOnly}.mp3`) {
+      urls.push(`${AUDIO_BASE_URL}/${baseOnly}.mp3`);
+      urls.push(`${AUDIO_BASE_URL}/audio/${baseOnly}.mp3`);
+    }
+
+    urls.push(`/audio/${filename}`);
+    if (baseOnly && filename !== `${baseOnly}.mp3`) {
+      urls.push(`/audio/${baseOnly}.mp3`);
+    }
   }
 
-  // Local relative fallback
-  urls.push(`/audio/${filename}`);
-  if (baseOnly && filename !== `${baseOnly}.mp3`) {
-    urls.push(`/audio/${baseOnly}.mp3`);
-  }
-
-  // Deduplicate
+  // Deduplicate preserving priority order
   return Array.from(new Set(urls));
 }
 

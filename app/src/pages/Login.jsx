@@ -17,6 +17,18 @@ export default function Login() {
   const navigate = useNavigate();
   const [timedOut, setTimedOut] = useState(false);
 
+  const [oauthError] = useState(() => {
+    const searchParams = new URLSearchParams(window.location.search);
+    const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ''));
+    return (
+      searchParams.get('error_description') ||
+      hashParams.get('error_description') ||
+      searchParams.get('error') ||
+      hashParams.get('error') ||
+      ''
+    );
+  });
+
   // Redirect once the session is confirmed
   useEffect(() => {
     if (session) navigate('/home', { replace: true });
@@ -28,7 +40,8 @@ export default function Login() {
     return () => clearTimeout(t);
   }, []);
 
-  const showError = error || timedOut;
+  const displayError = error || oauthError;
+  const showError = displayError || timedOut;
 
   return (
     <div className="loading-screen">
@@ -37,8 +50,8 @@ export default function Login() {
           <div style={{ fontSize: '2.5rem', marginBottom: 16 }}>⚠️</div>
           <h2 style={{ marginBottom: 12 }}>Sign-in problem</h2>
           <p style={{ marginBottom: 24 }}>
-            {error
-              ? error
+            {displayError
+              ? displayError
               : 'Sign-in is taking longer than expected. This can happen if the ' +
                 'browser blocked the redirect. Please try again.'}
           </p>

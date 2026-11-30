@@ -19,6 +19,7 @@ export default function Landing() {
   const [loading,  setLoading]  = useState(false);
   const [error,    setError]    = useState('');
   const [info,     setInfo]     = useState('');
+  const isEmbedded = typeof window !== 'undefined' && window.self !== window.top;
 
   // Navigate to /home the moment AppContext has a valid session.
   // Landing has no AuthGuard so without this the user stays stuck
@@ -106,7 +107,7 @@ export default function Landing() {
           <div style={{ fontSize: '3rem', marginBottom: 8 }}>🐝</div>
           <h1 style={{ marginBottom: 4 }}>Spelling Bee Trainer</h1>
           <p style={{ fontSize: '0.88rem' }}>
-            Practice spelling bee words with audio and flashcards.
+            Practice spelling bee words with audio.
           </p>
         </div>
 
@@ -125,7 +126,7 @@ export default function Landing() {
         </div>
 
         {!isSupabaseConfigured && (
-          <div style={{ background: '#fff9e6', border: '1px solid #f0a500', borderRadius: 8, padding: '10px 12px', marginBottom: 16, fontSize: '0.82rem', color: '#945c00', lineHeight: 1.5 }}>
+          <div style={{ background: 'var(--warning-light)', border: '1px solid var(--warning)', borderRadius: 8, padding: '10px 12px', marginBottom: 16, fontSize: '0.82rem', color: 'var(--warning-dark)', lineHeight: 1.5 }}>
             <strong>Configuration needed:</strong> Set <code>VITE_SUPABASE_URL</code> and <code>VITE_SUPABASE_ANON_KEY</code> in project settings to connect your Supabase project.
           </div>
         )}
@@ -178,6 +179,12 @@ export default function Landing() {
         <button className="btn btn-ghost btn-full" onClick={handleGoogle} disabled={loading}>
           <GoogleIcon /> Continue with Google
         </button>
+
+        {isEmbedded && (
+          <p style={{ fontSize: '0.76rem', color: 'var(--text-muted)', textAlign: 'center', marginTop: 10, marginBottom: 0 }}>
+            Google blocks sign-in inside an embedded preview frame. Use email/password here, or open the shared link in a full browser tab to sign in with Google.
+          </p>
+        )}
 
       </div>
 

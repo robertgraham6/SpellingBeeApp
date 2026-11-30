@@ -71,12 +71,13 @@ function parseToWords(data) {
     bundle: get('bundle','bee','category','list'),
     def:    get('definition','def','meaning'),
     pron:   get('pronunciation','pronunciations','ipa'),
-    alt:    get('allowablespellings','allowable'),
+    alt:     get('allowablespellings','allowable_spellings','allowable','acceptable'),
     origin: get('origin','etymology'),
     pos:    get('part_of_speech','partofspeech','pos'),
-    audio:  get('audio_link','audiolink','audio','sound'),
-    sent:   get('sentence','example'),
-    id:     get('id','number','no','rank','order'),
+    audio:   get('audio_link','audiolink','audio','sound'),
+    sent:    get('sentence','example'),
+    homonym: get('homonym','homonyms'),
+    id:      get('id','number','no','rank','order'),
     // Progress import columns
     normWord: get('normalized_word','normalizedword','norm_word'),
     normPron: get('normalized_pronunciation','normalizedpronunciation','norm_pron'),
@@ -98,6 +99,7 @@ function parseToWords(data) {
       partOfSpeech:       col(row, idx.pos),
       audioLink:          col(row, idx.audio),
       sentence:           col(row, idx.sent),
+      homonym:            col(row, idx.homonym),
       id:                 idx.id > -1 ? row[idx.id] : undefined,
       // Progress fields — only included when present in the file
       normalizedWord: col(row, idx.normWord) || undefined,
@@ -116,7 +118,7 @@ function ImportPreview({ preview, listName, setListName, onConfirm, onCancel, im
       <h3 style={{ marginBottom:12 }}>Preview — {preview.words.length} words found</h3>
 
       {preview.collisions.length > 0 && (
-        <div style={{ background:'#fff3cd', border:'1px solid #ffc107', color:'#856404',
+        <div style={{ background:'var(--warning-light)', border:'1px solid var(--warning)', color:'var(--warning-dark)',
           padding:'10px 14px', borderRadius:8, fontSize:'0.85rem', marginBottom:14 }}>
           ⚠️ {preview.collisions.length} collision(s) auto-suffixed:{' '}
           {preview.collisions.map(c => `"${c.word}" → ${c.assigned}`).join(', ')}
@@ -124,14 +126,14 @@ function ImportPreview({ preview, listName, setListName, onConfirm, onCancel, im
       )}
 
       {hasProgress && (
-        <div style={{ background:'#e3fff2', border:'1px solid var(--secondary)', color:'#006f5a',
+        <div style={{ background:'var(--secondary-light)', border:'1px solid var(--secondary)', color:'var(--secondary)',
           padding:'10px 14px', borderRadius:8, fontSize:'0.85rem', marginBottom:14 }}>
           ✅ Progress data detected — status/rating will be imported along with the word list.
         </div>
       )}
 
       {notice && (
-        <div style={{ background:'#fff3e0', border:'1px solid #ff9800', color:'#7a4500',
+        <div style={{ background:'var(--warning-light)', border:'1px solid var(--warning)', color:'var(--warning-dark)',
           padding:'10px 14px', borderRadius:8, fontSize:'0.85rem', marginBottom:14 }}>
           {notice}
         </div>
@@ -145,8 +147,8 @@ function ImportPreview({ preview, listName, setListName, onConfirm, onCancel, im
       <div style={{ overflowX:'auto', marginBottom:16 }}>
         <table style={{ width:'100%', borderCollapse:'collapse', fontSize:'0.88rem' }}>
           <thead>
-            <tr style={{ background:'#f0f0fa', textAlign:'left' }}>
-              {['Word','Normalized','Definition','Sentence'].map(h => (
+            <tr style={{ background:'var(--surface-alt)', textAlign:'left' }}>
+              {['Word','Normalized','Definition','Sentence','Homonym'].map(h => (
                 <th key={h} style={{ padding:'8px 10px', border:'1px solid var(--border)',
                   fontWeight:600, color: h === 'Normalized' ? 'var(--primary)' : 'var(--text)' }}>
                   {h}
@@ -155,21 +157,32 @@ function ImportPreview({ preview, listName, setListName, onConfirm, onCancel, im
             </tr>
           </thead>
           <tbody>
-            {preview.words.slice(0, 8).map((w, i) => (
-              <tr key={i}>
-                <td style={{ padding:'8px 10px', border:'1px solid var(--border)' }}>{w.word}</td>
-                <td style={{ padding:'8px 10px', border:'1px solid var(--border)',
-                  fontFamily:'monospace', fontSize:'0.82em', color:'var(--primary)' }}>
-                  {w.normalizedWord}
-                </td>
-                <td style={{ padding:'8px 10px', border:'1px solid var(--border)', color:'var(--text-muted)' }}>
-                  {w.definition?.substring(0,50)}{w.definition?.length > 50 ? '…' : ''}
-                </td>
-                <td style={{ padding:'8px 10px', border:'1px solid var(--border)', color:'var(--text-muted)' }}>
-                  {w.sentence?.substring(0,50)}{w.sentence?.length > 50 ? '…' : ''}
-                </td>
-              </tr>
-            ))}
+            {preview.words.slice(0, 8).map((w, i) => {
+              const isHomonymYes = String(w.homonym || '').trim().toLowerCase() === 'yes';
+              return (
+                <tr key={i}>
+                  <td style={{ padding:'8px 10px', border:'1px solid var(--border)' }}>{w.word}</td>
+                  <td style={{ padding:'8px 10px', border:'1px solid var(--border)',
+                    fontFamily:'monospace', fontSize:'0.82em', color:'var(--primary)' }}>
+                    {w.normalizedWord}
+                  </td>
+                  <td style={{ padding:'8px 10px', border:'1px solid var(--border)', color:'var(--text-muted)' }}>
+                    {w.definition?.substring(0,50)}{w.definition?.length > 50 ? '…' : ''}
+                  </td>
+                  <td style={{ padding:'8px 10px', border:'1px solid var(--border)', color:'var(--text-muted)' }}>
+                    {w.sentence?.substring(0,50)}{w.sentence?.length > 50 ? '…' : ''}
+                  </td>
+                  <td style={{
+                    padding:'8px 10px',
+                    border:'1px solid var(--border)',
+                    color: isHomonymYes ? 'var(--secondary)' : 'var(--text-muted)',
+                    fontWeight: isHomonymYes ? 700 : 400,
+                  }}>
+                    {isHomonymYes ? 'Yes' : (w.homonym?.trim() || '—')}
+                  </td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
         {preview.words.length > 8 && (
@@ -480,7 +493,7 @@ function AdminWordLists({ profile }) {
         <div style={{ fontSize:'2.5rem', marginBottom:12 }}>📂</div>
         <h3 style={{ marginBottom:8 }}>Import to Shared Library</h3>
         <p style={{ fontSize:'0.88rem', marginBottom:16 }}>
-          Accepts .csv, .txt, or .xlsx — needs a <code>word</code> column. Optionally include <code>status</code> (correct/incorrect), <code>rating</code> (2-5), <code>normalized_word</code>, and <code>normalized_pronunciation</code> to import progress.
+          Accepts .csv, .txt, or .xlsx — needs a <code>word</code> column. Optionally include <code>homonym</code> (<code>Yes</code>), <code>status</code> (correct/incorrect), <code>rating</code> (2-5), <code>normalized_word</code>, and <code>normalized_pronunciation</code>.
         </p>
         <input ref={fileRef} type="file" accept=".csv,.txt,.xlsx,.xls"
           style={{ display:'none' }} onChange={e => handleFile(e.target.files[0])} />
@@ -499,7 +512,7 @@ function AdminWordLists({ profile }) {
       {importMsg && (
         <div style={{ padding:'12px 16px', borderRadius:8, marginBottom:20,
           fontSize:'0.9rem', fontWeight:600,
-          background: importMsg.startsWith('✅') ? '#e3fff2' : '#ffecec',
+          background: importMsg.startsWith('✅') ? 'var(--secondary-light)' : 'var(--danger-light)',
           color:      importMsg.startsWith('✅') ? 'var(--secondary)' : 'var(--danger)',
           border:    `1px solid ${importMsg.startsWith('✅') ? 'var(--secondary)' : 'var(--danger)'}` }}>
           {importMsg}
@@ -508,7 +521,7 @@ function AdminWordLists({ profile }) {
 
       {fileError && (
         <div style={{ padding:'12px 16px', borderRadius:8, marginBottom:20,
-          fontSize:'0.9rem', fontWeight:600, background:'#ffecec',
+          fontSize:'0.9rem', fontWeight:600, background:'var(--danger-light)',
           color:'var(--danger)', border:'1px solid var(--danger)' }}>
           ⚠️ {fileError}
           <button onClick={() => setFileError('')} style={{ marginLeft:8, background:'none',
@@ -744,6 +757,7 @@ function ParentWordLists({ profile }) {
           id: list.id,
           name: list.name,
           description: '',
+          createdBy: profile.id,
           createdAt: new Date().toISOString(),
           scope: 'admin',
           wordCount: preview.words.length,
@@ -984,6 +998,7 @@ function ParentWordLists({ profile }) {
           id: newList.id,
           name: newList.name,
           description: '',
+          createdBy: profile.id,
           createdAt: new Date().toISOString(),
           scope: 'admin',
           wordCount: newList.wordCount,
@@ -1069,7 +1084,7 @@ function ParentWordLists({ profile }) {
       {importMsg && (
         <div style={{ padding:'12px 16px', borderRadius:8, marginBottom:20,
           fontSize:'0.9rem', fontWeight:600,
-          background: importMsg.startsWith('✅') ? '#e3fff2' : '#ffecec',
+          background: importMsg.startsWith('✅') ? 'var(--secondary-light)' : 'var(--danger-light)',
           color:      importMsg.startsWith('✅') ? 'var(--secondary)' : 'var(--danger)',
           border:    `1px solid ${importMsg.startsWith('✅') ? 'var(--secondary)' : 'var(--danger)'}` }}>
           {importMsg}
@@ -1078,7 +1093,7 @@ function ParentWordLists({ profile }) {
 
       {fileError && (
         <div style={{ padding:'12px 16px', borderRadius:8, marginBottom:20,
-          fontSize:'0.9rem', fontWeight:600, background:'#ffecec',
+          fontSize:'0.9rem', fontWeight:600, background:'var(--danger-light)',
           color:'var(--danger)', border:'1px solid var(--danger)' }}>
           ⚠️ {fileError}
           <button onClick={() => setFileError('')} style={{ marginLeft:8, background:'none',
@@ -1112,7 +1127,7 @@ function ParentWordLists({ profile }) {
             <div style={{ fontSize:'2.5rem', marginBottom:12 }}>📂</div>
             <h3 style={{ marginBottom:8 }}>Create a Shared Library</h3>
             <p style={{ fontSize:'0.88rem', color:'var(--text-muted)', marginBottom:16, maxWidth:580, margin:'0 auto 16px' }}>
-              Import a .csv, .txt, or .xlsx file to create a shared word list accessible to all users. Needs a <code>word</code> column. Optionally include <code>status</code>, <code>rating</code>, <code>normalized_word</code>, and <code>normalized_pronunciation</code> to import progress.
+              Import a .csv, .txt, or .xlsx file to create a shared word list accessible to all users. Needs a <code>word</code> column. Optionally include <code>homonym</code> (<code>Yes</code>), <code>status</code>, <code>rating</code>, <code>normalized_word</code>, and <code>normalized_pronunciation</code>.
             </p>
             <div style={{ display:'flex', gap:10, justifyContent:'center', flexWrap:'wrap' }}>
               <button className="btn btn-primary" onClick={() => {
@@ -1178,13 +1193,15 @@ function ParentWordLists({ profile }) {
                           onClick={() => toggleWordList(list.id)}>
                           {expandedListId === list.id ? '▲ Hide words' : '▼ Edit words'}
                         </button>
-                        <button className="btn btn-outline btn-sm" style={{ fontSize:'0.78rem' }}
-                          onClick={() => {
-                            updateTargetList.current = list;
-                            updateFileRef.current?.click();
-                          }}>
-                          🔄 Update from File
-                        </button>
+                        {(profile?.role === 'admin' || list.createdBy === profile?.id) && (
+                          <button className="btn btn-outline btn-sm" style={{ fontSize:'0.78rem' }}
+                            onClick={() => {
+                              updateTargetList.current = list;
+                              updateFileRef.current?.click();
+                            }}>
+                            🔄 Update from File
+                          </button>
+                        )}
 
                         {/* Quick assign to child if children exist */}
                         {childList.length > 0 && (
@@ -1334,7 +1351,7 @@ function ParentWordLists({ profile }) {
                               </span>
                               {isActive && (
                                 <span style={{ fontSize:'0.75rem', fontWeight:700, color:'var(--secondary)',
-                                  background:'#e3fff2', border:'1px solid var(--secondary)',
+                                  background:'var(--secondary-light)', border:'1px solid var(--secondary)',
                                   padding:'1px 8px', borderRadius:50 }}>
                                   ✓ Active List
                                 </span>
@@ -1394,7 +1411,7 @@ function ParentWordLists({ profile }) {
                 📂 Import Word List for {currentChild.name}
               </h3>
               <p style={{ fontSize:'0.88rem', color:'var(--text-muted)', marginBottom:16 }}>
-                Import a .csv, .txt, or .xlsx file specifically as {currentChild.name}'s active word list.
+                Import a .csv, .txt, or .xlsx file specifically as {currentChild.name}'s active word list (needs a <code>word</code> column; optionally include <code>homonym</code>).
               </p>
               <button className="btn btn-primary" onClick={() => {
                 setImportTargetScope('child');
@@ -1423,7 +1440,7 @@ function ParentWordLists({ profile }) {
                               extra={
                                 isActive ? (
                                   <span style={{ fontSize:'0.75rem', fontWeight:700, color:'var(--secondary)',
-                                    background:'#e3fff2', border:'1px solid var(--secondary)',
+                                    background:'var(--secondary-light)', border:'1px solid var(--secondary)',
                                     padding:'1px 8px', borderRadius:50 }}>
                                     ✓ Active List
                                   </span>
@@ -1653,7 +1670,7 @@ function KidWordLists({ profile }) {
         <div style={{ fontSize:'2.5rem', marginBottom:12 }}>📂</div>
         <h3 style={{ marginBottom:8 }}>Import a Word List</h3>
         <p style={{ fontSize:'0.88rem', marginBottom:16 }}>
-          Accepts .csv, .txt, or .xlsx — needs a <code>word</code> column. Optionally include <code>status</code> (correct/incorrect), <code>rating</code> (2-5), <code>normalized_word</code>, and <code>normalized_pronunciation</code> to import progress.
+          Accepts .csv, .txt, or .xlsx — needs a <code>word</code> column. Optionally include <code>homonym</code> (<code>Yes</code>), <code>status</code> (correct/incorrect), <code>rating</code> (2-5), <code>normalized_word</code>, and <code>normalized_pronunciation</code>.
         </p>
         <input ref={fileRef} type="file" accept=".csv,.txt,.xlsx,.xls"
           style={{ display:'none' }} onChange={e => handleFile(e.target.files[0])} />
@@ -1677,7 +1694,7 @@ function KidWordLists({ profile }) {
       {importMsg && (
         <div style={{ padding:'12px 16px', borderRadius:8, marginBottom:20,
           fontSize:'0.9rem', fontWeight:600,
-          background: importMsg.startsWith('✅') ? '#e3fff2' : '#ffecec',
+          background: importMsg.startsWith('✅') ? 'var(--secondary-light)' : 'var(--danger-light)',
           color:      importMsg.startsWith('✅') ? 'var(--secondary)' : 'var(--danger)',
           border:    `1px solid ${importMsg.startsWith('✅') ? 'var(--secondary)' : 'var(--danger)'}` }}>
           {importMsg}
@@ -1717,7 +1734,7 @@ function KidWordLists({ profile }) {
 
       {fileError && (
         <div style={{ padding:'12px 16px', borderRadius:8, marginBottom:20,
-          fontSize:'0.9rem', fontWeight:600, background:'#ffecec',
+          fontSize:'0.9rem', fontWeight:600, background:'var(--danger-light)',
           color:'var(--danger)', border:'1px solid var(--danger)' }}>
           ⚠️ {fileError}
           <button onClick={() => setFileError('')} style={{ marginLeft:8, background:'none',

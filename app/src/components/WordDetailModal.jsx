@@ -2,8 +2,9 @@ import { useState, useEffect } from 'react';
 import { useApp } from '../context/AppContext.jsx';
 import { wasEverMissed } from '../lib/normalize.js';
 import { playWordAudio, stopCurrentAudio } from '../lib/audio.js';
+import WordDetailsTable from './WordDetailsTable.jsx';
 
-export default function WordDetailModal({ word, onClose, onPrev, onNext, position }) {
+export default function WordDetailModal({ word, onClose, onPrev, onNext, onPractice, position }) {
   const { history, initialHistory, ratings, recordHistory, recordRating } = useApp();
   const [isPlaying, setIsPlaying] = useState(false);
   const wordId     = word.wordId;
@@ -54,86 +55,156 @@ export default function WordDetailModal({ word, onClose, onPrev, onNext, positio
 
   return (
     <div className="modal-backdrop" onClick={e => e.target === e.currentTarget && onClose()}>
-      <div className="modal" style={{ maxWidth: 520, position: 'relative' }}>
+      <div
+        className="modal"
+        style={{
+          maxWidth: 780,
+          width: '100%',
+          padding: '20px 24px',
+          position: 'relative',
+          display: 'flex',
+          flexDirection: 'column',
+          maxHeight: '92vh',
+          overflow: 'hidden',
+        }}
+      >
+        <button
+          id="close-word-modal-btn"
+          type="button"
+          className="modal-close"
+          onClick={onClose}
+          aria-label="Close"
+          title="Close (Esc)"
+          style={{
+            position: 'absolute',
+            top: 12,
+            right: 12,
+            width: 30,
+            height: 30,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            borderRadius: '50%',
+            background: 'var(--surface-hover, rgba(0, 0, 0, 0.05))',
+            border: 'none',
+            cursor: 'pointer',
+            fontSize: '1.1rem',
+            color: 'var(--text-muted)',
+            transition: 'all 0.15s ease',
+            zIndex: 2,
+          }}
+          onMouseEnter={e => {
+            e.currentTarget.style.color = 'var(--text)';
+            e.currentTarget.style.background = 'var(--border)';
+          }}
+          onMouseLeave={e => {
+            e.currentTarget.style.color = 'var(--text-muted)';
+            e.currentTarget.style.background = 'var(--surface-hover, rgba(0, 0, 0, 0.05))';
+          }}
+        >
+          ✕
+        </button>
 
-        {position && (
-          <p style={{ textAlign:'center', color:'var(--text-muted)', fontSize:'0.82rem', marginBottom:8 }}>
-            {position.current} / {position.total}
-            <span style={{ marginLeft:10, fontSize:'0.75rem', color:'var(--text-muted)', opacity:0.6 }}>
-              ← → to navigate · Esc to close
-            </span>
-          </p>
-        )}
+        {/* Compact top header: position counter + word + inline audio + prev/next */}
+        <div style={{ flexShrink: 0, marginBottom: 12 }}>
+          {position && (
+            <p style={{ textAlign:'center', color:'var(--text-muted)', fontSize:'0.78rem', marginBottom:6, paddingRight: 32, paddingLeft: 32 }}>
+              {position.current} / {position.total}
+              <span style={{ marginLeft:10, fontSize:'0.74rem', color:'var(--text-muted)', opacity:0.65 }}>
+                ← → to navigate · Esc to close
+              </span>
+            </p>
+          )}
 
-        <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', marginBottom:16 }}>
-          <button className="btn btn-ghost btn-sm" onClick={onPrev} disabled={!onPrev}
-            title="Previous word (←)">❮</button>
-          <div style={{ textAlign:'center' }}>
-            <h2 style={{ color: statusColor, fontSize:'1.8rem', marginBottom:4 }}>{word.word}</h2>
-            {everMissed && status !== 'incorrect' && (
-              <span className="badge badge-prior" style={{ fontSize:'0.75rem' }}>⚠ missed previously</span>
-            )}
+          <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', gap: 10 }}>
+            <button className="btn btn-ghost btn-sm" onClick={onPrev} disabled={!onPrev}
+              title="Previous word (←)">❮</button>
+            <div style={{ display:'flex', alignItems:'center', justifyContent:'center', flexWrap:'wrap', gap:10, textAlign:'center' }}>
+              <h2 style={{ color: statusColor, fontSize:'1.6rem', margin: 0, lineHeight: 1.2 }}>{word.word}</h2>
+              <button
+                type="button"
+                className="btn btn-outline btn-sm"
+                onClick={playAudio}
+                disabled={isPlaying}
+                style={{ padding: '4px 10px', fontSize: '0.8rem' }}
+              >
+                {isPlaying ? '🔊 Playing…' : '▶️ Play Audio'}
+              </button>
+              {everMissed && status !== 'incorrect' && (
+                <span className="badge badge-prior" style={{ fontSize:'0.74rem' }}>⚠ missed previously</span>
+              )}
+            </div>
+            <button className="btn btn-ghost btn-sm" onClick={onNext} disabled={!onNext}
+              title="Next word (→)">❯</button>
           </div>
-          <button className="btn btn-ghost btn-sm" onClick={onNext} disabled={!onNext}
-            title="Next word (→)">❯</button>
         </div>
 
-        <div style={{ textAlign:'center', marginBottom:16 }}>
-          <button
-            className="btn btn-outline btn-sm"
-            onClick={playAudio}
-            disabled={isPlaying}
-          >
-            {isPlaying ? '🔊 Playing…' : '▶️ Play Audio'}
+        {/* Body (only scrolls on unusually small viewports) */}
+        <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', paddingRight: 2 }}>
+          <WordDetailsTable
+            style={{ marginBottom: 14 }}
+            rows={[
+              ['Pronunciation', word.pronunciation],
+              ['Part of Speech', word.partOfSpeech],
+              ['Definition', word.definition],
+              ['Origin', word.origin],
+              ['Sentence', word.sentence],
+              ...(String(word.homonym || '').trim().toLowerCase() === 'yes' ? [['Homonym', 'Yes']] : []),
+            ].filter(([, v]) => v)}
+          />
+
+          <div style={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(230px, 1fr))',
+            gap: 14,
+            marginBottom: 4,
+          }}>
+            <div>
+              <p className="field-label" style={{ marginBottom:6, fontSize:'0.82rem' }}>Mark Status</p>
+              <div style={{ display:'flex', gap:8 }}>
+                {[['correct','✔ Correct','var(--secondary)'],['incorrect','✘ Incorrect','var(--danger)']].map(([s,label,color]) => (
+                  <button key={s} onClick={() => markStatus(s)} style={{
+                    flex:1, padding:'6px 8px', borderRadius:8, fontWeight:600, fontSize:'0.84rem',
+                    border:`2px solid ${color}`, cursor:'pointer', fontFamily:'var(--font)',
+                    background: status === s ? color : 'transparent',
+                    color:      status === s ? '#fff' : color, transition:'all 0.15s'
+                  }}>{label}</button>
+                ))}
+              </div>
+            </div>
+
+            <div>
+              <p className="field-label" style={{ marginBottom:6, fontSize:'0.82rem' }}>Confidence Rating</p>
+              <div style={{ display:'flex', gap:6 }}>
+                {[2,3,4,5].map(r => (
+                  <button key={r} onClick={() => setRating(r)} style={{
+                    flex:1, padding:'6px 4px', borderRadius:8, fontWeight:700, fontSize:'0.84rem',
+                    border:`2px solid ${rating === r ? 'var(--warning)' : 'var(--border)'}`,
+                    background: rating === r ? 'var(--warning-light)' : 'transparent',
+                    color:      rating === r ? 'var(--warning)' : 'var(--text-muted)',
+                    cursor:'pointer', fontFamily:'var(--font)', transition:'all 0.15s'
+                  }}>{r} ★</button>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Always-visible footer actions */}
+        <div style={{ display:'flex', gap:10, marginTop:14, paddingTop:12, borderTop:'1px solid var(--border)', flexShrink: 0 }}>
+          {onPractice && (
+            <button
+              className="btn btn-primary"
+              style={{ flex:2, display:'flex', alignItems:'center', justifyContent:'center', gap:6 }}
+              onClick={onPractice}
+            >
+              <span>✏️</span> Practice Spelling
+            </button>
+          )}
+          <button className="btn btn-outline" style={{ flex:1 }} onClick={onClose}>
+            Close
           </button>
         </div>
-
-        <table style={{ width:'100%', borderCollapse:'collapse', fontSize:'0.9rem', marginBottom:20 }}>
-          {[
-            ['Pronunciation', word.pronunciation],
-            ['Part of Speech', word.partOfSpeech],
-            ['Definition',    word.definition],
-            ['Origin',        word.origin],
-            ['Sentence',      word.sentence],
-          ].filter(([,v]) => v).map(([label, value]) => (
-            <tr key={label} style={{ borderBottom:'1px solid var(--border)' }}>
-              <td style={{ padding:'8px 10px 8px 0', fontWeight:600, color:'var(--text-muted)',
-                whiteSpace:'nowrap', width:'36%' }}>{label}</td>
-              <td style={{ padding:'8px 0' }}>{value}</td>
-            </tr>
-          ))}
-        </table>
-
-        <div style={{ marginBottom:16 }}>
-          <p className="field-label" style={{ marginBottom:8 }}>Mark Status</p>
-          <div style={{ display:'flex', gap:8 }}>
-            {[['correct','✔ Correct','var(--secondary)'],['incorrect','✘ Incorrect','var(--danger)']].map(([s,label,color]) => (
-              <button key={s} onClick={() => markStatus(s)} style={{
-                flex:1, padding:'8px', borderRadius:8, fontWeight:600, fontSize:'0.88rem',
-                border:`2px solid ${color}`, cursor:'pointer', fontFamily:'var(--font)',
-                background: status === s ? color : 'transparent',
-                color:      status === s ? '#fff' : color, transition:'all 0.15s'
-              }}>{label}</button>
-            ))}
-          </div>
-        </div>
-
-        <div style={{ marginBottom:20 }}>
-          <p className="field-label" style={{ marginBottom:8 }}>Difficulty Rating</p>
-          <div style={{ display:'flex', gap:6 }}>
-            {[2,3,4,5].map(r => (
-              <button key={r} onClick={() => setRating(r)} style={{
-                flex:1, padding:'8px', borderRadius:8, fontWeight:700, fontSize:'0.88rem',
-                border:`2px solid ${rating === r ? '#f0a500' : 'var(--border)'}`,
-                background: rating === r ? '#fff9e6' : 'transparent',
-                color:      rating === r ? '#f0a500' : 'var(--text-muted)',
-                cursor:'pointer', fontFamily:'var(--font)', transition:'all 0.15s'
-              }}>{r} ★</button>
-            ))}
-          </div>
-        </div>
-
-        <button className="btn btn-primary btn-full" onClick={onClose}>Close</button>
       </div>
     </div>
   );

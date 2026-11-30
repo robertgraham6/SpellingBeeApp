@@ -57,6 +57,7 @@ CREATE TABLE words (
     sentence                 TEXT NOT NULL DEFAULT '',
     audio_link               TEXT NOT NULL DEFAULT '',
     bundle                   TEXT NOT NULL DEFAULT '',
+    homonym                  TEXT NOT NULL DEFAULT '',
     created_at               TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     UNIQUE (normalized_word, normalized_pronunciation)
 );
@@ -302,7 +303,7 @@ BEGIN
     INSERT INTO words (
       word, normalized_word, normalized_pronunciation,
       pronunciation, definition, allowable_spellings,
-      origin, part_of_speech, sentence, audio_link, bundle
+      origin, part_of_speech, sentence, audio_link, bundle, homonym
     ) VALUES (
       trim(v_word->>'word'), v_nw, v_np,
       coalesce(trim(v_word->>'pronunciation'), ''),
@@ -312,18 +313,21 @@ BEGIN
       coalesce(trim(v_word->>'partOfSpeech'), ''),
       coalesce(trim(v_word->>'sentence'), ''),
       coalesce(trim(v_word->>'audioLink'), ''),
-      coalesce(trim(v_word->>'bundle'), '')
+      coalesce(trim(v_word->>'bundle'), ''),
+      coalesce(trim(v_word->>'homonym'), '')
     )
     ON CONFLICT (normalized_word, normalized_pronunciation)
     DO UPDATE SET
-      word           = EXCLUDED.word,
-      pronunciation  = EXCLUDED.pronunciation,
-      definition     = EXCLUDED.definition,
-      origin         = EXCLUDED.origin,
-      part_of_speech = EXCLUDED.part_of_speech,
-      sentence       = EXCLUDED.sentence,
-      audio_link     = EXCLUDED.audio_link,
-      bundle         = EXCLUDED.bundle
+      word                = EXCLUDED.word,
+      pronunciation       = EXCLUDED.pronunciation,
+      definition          = EXCLUDED.definition,
+      allowable_spellings = EXCLUDED.allowable_spellings,
+      origin              = EXCLUDED.origin,
+      part_of_speech      = EXCLUDED.part_of_speech,
+      sentence            = EXCLUDED.sentence,
+      audio_link          = EXCLUDED.audio_link,
+      bundle              = EXCLUDED.bundle,
+      homonym             = EXCLUDED.homonym
     RETURNING id INTO v_word_id;
 
     INSERT INTO word_list_words (word_id, word_list_id, source_id)
@@ -419,6 +423,7 @@ CREATE TABLE IF NOT EXISTS word_overrides (
     sentence            TEXT,
     audio_link          TEXT,
     bundle              TEXT,
+    homonym             TEXT,
     updated_at          TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     PRIMARY KEY (word_id, word_list_id)
 );
@@ -542,7 +547,17 @@ DECLARE
     v_word_id  UUID;
     v_count    INT;
 BEGIN
-    IF NOT is_admin() THEN
+    IF NOT (
+        is_admin()
+        OR EXISTS (
+            SELECT 1 FROM word_lists wl
+            WHERE wl.id = p_list_id
+              AND (
+                  wl.created_by = auth_user_id()
+                  OR (wl.scope = 'child' AND is_self_or_child(wl.owner_id))
+              )
+        )
+    ) THEN
         RAISE EXCEPTION 'Unauthorized';
     END IF;
 
@@ -552,7 +567,7 @@ BEGIN
         INSERT INTO word_overrides (
             word_id, word_list_id,
             word, pronunciation, definition, allowable_spellings,
-            origin, part_of_speech, sentence, audio_link, bundle, updated_at
+            origin, part_of_speech, sentence, audio_link, bundle, homonym, updated_at
         ) VALUES (
             v_word_id, p_list_id,
             NULLIF(trim(v_entry->>'word'), ''),
@@ -564,6 +579,7 @@ BEGIN
             NULLIF(trim(v_entry->>'sentence'), ''),
             NULLIF(trim(v_entry->>'audioLink'), ''),
             NULLIF(trim(v_entry->>'bundle'), ''),
+            NULLIF(trim(v_entry->>'homonym'), ''),
             NOW()
         )
         ON CONFLICT (word_id, word_list_id) DO UPDATE SET
@@ -576,6 +592,7 @@ BEGIN
             sentence            = COALESCE(EXCLUDED.sentence,            word_overrides.sentence),
             audio_link          = COALESCE(EXCLUDED.audio_link,          word_overrides.audio_link),
             bundle              = COALESCE(EXCLUDED.bundle,              word_overrides.bundle),
+            homonym             = COALESCE(EXCLUDED.homonym,             word_overrides.homonym),
             updated_at          = NOW();
     END LOOP;
 
@@ -584,7 +601,7 @@ BEGIN
         INSERT INTO words (
             word, normalized_word, normalized_pronunciation,
             pronunciation, definition, allowable_spellings,
-            origin, part_of_speech, sentence, audio_link, bundle
+            origin, part_of_speech, sentence, audio_link, bundle, homonym
         ) VALUES (
             trim(v_entry->>'word'),
             trim(v_entry->>'normalizedWord'),
@@ -596,10 +613,13 @@ BEGIN
             coalesce(trim(v_entry->>'partOfSpeech'), ''),
             coalesce(trim(v_entry->>'sentence'), ''),
             coalesce(trim(v_entry->>'audioLink'), ''),
-            coalesce(trim(v_entry->>'bundle'), '')
+            coalesce(trim(v_entry->>'bundle'), ''),
+            coalesce(trim(v_entry->>'homonym'), '')
         )
         ON CONFLICT (normalized_word, normalized_pronunciation)
-        DO UPDATE SET word = EXCLUDED.word
+        DO UPDATE SET
+            word    = EXCLUDED.word,
+            homonym = COALESCE(NULLIF(EXCLUDED.homonym, ''), words.homonym)
         RETURNING id INTO v_word_id;
 
         INSERT INTO word_list_words (word_id, word_list_id, source_id)

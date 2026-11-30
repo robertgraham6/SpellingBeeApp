@@ -5,7 +5,22 @@ import { normalizeWord, normalizePronunciation } from './normalize.js';
 // Bump this version string whenever the cache format or data shape changes.
 // All existing caches with a different version will be silently dropped,
 // forcing a fresh fetch from Supabase.
-const WL_CACHE_VERSION = 'v2';
+const WL_CACHE_VERSION = 'v4';
+const PAGE_SIZE = 1000;
+
+async function fetchAllPages(buildQuery) {
+  const all = [];
+  let from = 0;
+  while (true) {
+    const { data, error } = await buildQuery().range(from, from + PAGE_SIZE - 1);
+    if (error) throw error;
+    const rows = data || [];
+    all.push(...rows);
+    if (rows.length < PAGE_SIZE) break;
+    from += PAGE_SIZE;
+  }
+  return all;
+}
 
 export function wlCacheGet(userId) {
   try {
@@ -46,7 +61,7 @@ export function userCacheInvalidate(userId) {
 
 // ── Admin list metadata cache (sessionStorage, 5-min TTL) ────────────────────
 // Admin lists are shared across all users so one cache key suffices per session.
-const ADMIN_LIST_CACHE_KEY = 'sb_admin_lists';
+const ADMIN_LIST_CACHE_KEY = 'sb_admin_lists_v2';
 const LIST_META_TTL_MS     = 5 * 60 * 1000;
 
 function adminListCacheGet() {
@@ -225,12 +240,13 @@ export const DB = {
       // Fetch lists + word count + how many children currently use each list
       const { data, error } = await supabase
         .from('word_lists')
-        .select('id, name, description, created_at, word_list_words(count), user_word_lists(count)')
+        .select('id, name, description, created_by, created_at, word_list_words(count), user_word_lists(count)')
         .eq('scope', 'admin')
         .order('created_at', { ascending: false });
       if (error) throw error;
       const result = (data || []).map(r => ({
         id: r.id, name: r.name, description: r.description || '',
+        createdBy: r.created_by,
         createdAt: r.created_at, scope: 'admin',
         wordCount:        r.word_list_words?.[0]?.count ?? 0,
         activeChildCount: r.user_word_lists?.[0]?.count ?? 0,
@@ -301,6 +317,7 @@ export const DB = {
         sentence:                (w.sentence             || '').trim(),
         audioLink:               (w.audioLink            || '').trim(),
         bundle:                  (w.bundle               || '').trim(),
+        homonym:                 (w.homonym              || '').trim(),
         id: w.id !== undefined ? String(w.id) : String(idx + 1)
       }));
       const { data: listId, error } = await supabase.rpc('import_word_list', {
@@ -328,7 +345,7 @@ export const DB = {
         pronunciation:           '',
         definition:              (w.definition || '').trim(),
         allowableSpellings: '', origin: '', partOfSpeech: '',
-        sentence: '', audioLink: '', bundle: '',
+        sentence: '', audioLink: '', bundle: '', homonym: '',
         id: String(idx + 1)
       }));
       const { data: listId, error } = await supabase.rpc('import_word_list', {
@@ -369,15 +386,19 @@ export const DB = {
       if (aErr) throw aErr;
       if (!assignment) return [];
       const wordListId = assignment.word_list_id;
-      // Fetch words and overrides in parallel
-      const [{ data: rows, error: wErr }, { data: ovRows, error: ovErr }] = await Promise.all([
-        supabase.from('word_list_words').select('source_id, words(*)')
-          .eq('word_list_id', wordListId).limit(10000),
-        supabase.from('word_overrides').select('*')
-          .eq('word_list_id', wordListId).limit(10000)
+      // Fetch words and overrides in parallel (paginated past PostgREST 1,000-row cap)
+      const [rows, ovRows] = await Promise.all([
+        fetchAllPages(() =>
+          supabase.from('word_list_words').select('source_id, words(*)')
+            .eq('word_list_id', wordListId)
+            .order('word_id', { ascending: true })
+        ),
+        fetchAllPages(() =>
+          supabase.from('word_overrides').select('*')
+            .eq('word_list_id', wordListId)
+            .order('word_id', { ascending: true })
+        ),
       ]);
-      if (wErr) throw wErr;
-      if (ovErr) throw ovErr;
       const overrideMap = {};
       (ovRows || []).forEach(o => { overrideMap[o.word_id] = o; });
       const sorted = (rows || []).sort((a, b) =>
@@ -398,6 +419,7 @@ export const DB = {
           partOfSpeech:       ov.part_of_speech      ?? w.part_of_speech,
           sentence:           ov.sentence            ?? w.sentence,
           audioLink:          ov.audio_link          ?? w.audio_link,
+          homonym:            ov.homonym             ?? w.homonym,
           id: r.source_id || undefined,
           hasOverride: !!overrideMap[w.id],
         };
@@ -409,14 +431,18 @@ export const DB = {
     // Returns all words for a list with overrides merged, plus base values
     // for the word editor (so it can show 'Reset to original').
     async getListWords(listId) {
-      const [{ data: rows, error: wErr }, { data: ovRows, error: ovErr }] = await Promise.all([
-        supabase.from('word_list_words').select('source_id, words(*)')
-          .eq('word_list_id', listId).limit(10000),
-        supabase.from('word_overrides').select('*')
-          .eq('word_list_id', listId).limit(10000)
+      const [rows, ovRows] = await Promise.all([
+        fetchAllPages(() =>
+          supabase.from('word_list_words').select('source_id, words(*)')
+            .eq('word_list_id', listId)
+            .order('word_id', { ascending: true })
+        ),
+        fetchAllPages(() =>
+          supabase.from('word_overrides').select('*')
+            .eq('word_list_id', listId)
+            .order('word_id', { ascending: true })
+        ),
       ]);
-      if (wErr) throw wErr;
-      if (ovErr) throw ovErr;
       const overrideMap = {};
       (ovRows || []).forEach(o => { overrideMap[o.word_id] = o; });
       const sorted = (rows || []).sort((a, b) =>
@@ -440,6 +466,7 @@ export const DB = {
           partOfSpeech:       ov?.part_of_speech     ?? w.part_of_speech,
           sentence:           ov?.sentence           ?? w.sentence,
           audioLink:          ov?.audio_link         ?? w.audio_link,
+          homonym:            ov?.homonym            ?? w.homonym,
           // Base values (always from master, for 'Reset to original')
           baseWord:               w.word,
           basePronunciation:      w.pronunciation,
@@ -450,6 +477,7 @@ export const DB = {
           baseSentence:           w.sentence,
           baseAudioLink:          w.audio_link,
           baseBundle:             w.bundle,
+          baseHomonym:            w.homonym,
           hasOverride: !!ov,
         };
       });
@@ -478,6 +506,7 @@ export const DB = {
         sentence:            fields.sentence            || null,
         audio_link:          fields.audioLink           || null,
         bundle:              fields.bundle              || null,
+        homonym:             fields.homonym             || null,
         updated_at:          new Date().toISOString(),
       }, { onConflict: 'word_id,word_list_id' });
       if (error) throw error;
@@ -595,11 +624,13 @@ export const DB = {
 
   history: {
     async load(userId) {
-      const { data, error } = await supabase
-        .from('word_history').select('word_id, status').eq('user_id', userId).limit(10000);
-      if (error) throw error;
+      const data = await fetchAllPages(() =>
+        supabase.from('word_history').select('word_id, status')
+          .eq('user_id', userId)
+          .order('word_id', { ascending: true })
+      );
       const result = {};
-      (data || []).forEach(r => { result[r.word_id] = r.status; });
+      data.forEach(r => { result[r.word_id] = r.status; });
       return result;
     },
     async upsert(userId, wordId, status) {
@@ -614,13 +645,24 @@ export const DB = {
     async bulkImportProgress(userId, entries) {
       if (!entries.length) return;
       const toUpsert = entries
-        .filter(e => e.status)
+        .filter(e => e.status === 'correct' || e.status === 'incorrect')
         .map(e => ({ wordId: e.wordId, status: e.status }));
       if (toUpsert.length) {
         const { error } = await supabase.rpc('flush_history_batch', {
           p_user_id: userId,
           p_deletes: [],
-          p_upserts: JSON.stringify(toUpsert),
+          p_upserts: toUpsert,
+        });
+        if (error) throw error;
+      }
+      const toDelete = entries
+        .filter(e => e.status === 'untested')
+        .map(e => e.wordId);
+      if (toDelete.length) {
+        const { error } = await supabase.rpc('flush_history_batch', {
+          p_user_id: userId,
+          p_deletes: toDelete,
+          p_upserts: [],
         });
         if (error) throw error;
       }
@@ -632,6 +674,10 @@ export const DB = {
           { onConflict: 'user_id,word_id' }
         );
       }
+      try {
+        localStorage.removeItem(`sb_hist_${userId}`);
+        localStorage.removeItem(`sb_rats_${userId}`);
+      } catch {}
     },
     async batchFlush(userId, writes) {
       if (!writes.length) return;
@@ -658,11 +704,13 @@ export const DB = {
 
   ratings: {
     async load(userId) {
-      const { data, error } = await supabase
-        .from('word_ratings').select('word_id, rating').eq('user_id', userId).limit(10000);
-      if (error) throw error;
+      const data = await fetchAllPages(() =>
+        supabase.from('word_ratings').select('word_id, rating')
+          .eq('user_id', userId)
+          .order('word_id', { ascending: true })
+      );
       const result = {};
-      (data || []).forEach(r => { result[r.word_id] = r.rating; });
+      data.forEach(r => { result[r.word_id] = r.rating; });
       return result;
     },
     async upsert(userId, wordId, rating) {

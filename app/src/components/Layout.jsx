@@ -3,11 +3,12 @@ import { useNavigate, useLocation } from 'react-router-dom';
 import { useApp } from '../context/AppContext.jsx';
 
 const NAV_ITEMS = [
-  { path: '/home',       label: 'Home',      emoji: '🏠' },
-  { path: '/word-lists', label: 'Word Lists', emoji: '📚' },
-  { path: '/review',     label: 'Review',     emoji: '🔍' },
-  { path: '/practice',       label: 'Practice',        emoji: '🐝' },
-  { path: '/import-progress', label: 'Import Progress', emoji: '📥' },
+  { path: '/home',            label: 'Home',            emoji: '🏠' },
+  { path: '/word-lists',      label: 'Word Lists',      lines: ['Word', 'Lists'],     emoji: '📚' },
+  { path: '/review',          label: 'Review',          emoji: '🔍' },
+  { path: '/practice',        label: 'Practice',        emoji: '🐝' },
+  { path: '/export-results',  label: 'Export Results',  lines: ['Export', 'Results'], emoji: '📊' },
+  { path: '/import-progress', label: 'Import Progress', lines: ['Import', 'Progress'], emoji: '📥' },
 ];
 
 function AccountSwitcher({ profile, activeChild, childList, onSelectChild, onSwitchToParent, onSignOut }) {
@@ -27,40 +28,36 @@ function AccountSwitcher({ profile, activeChild, childList, onSelectChild, onSwi
     <div ref={ref} style={{ position: 'relative', flexShrink: 0 }}>
       <button onClick={() => setOpen(o => !o)} style={{
         display: 'flex', alignItems: 'center', gap: 6,
-        background: 'var(--bg)', border: '1.5px solid var(--primary)',
+        background: 'var(--surface)', border: '1px solid var(--border)',
+        boxShadow: 'var(--shadow-sm)',
         borderRadius: 50, padding: '4px 10px 4px 6px',
         cursor: 'pointer', fontFamily: 'var(--font)',
-        transition: 'border-color 0.15s, background 0.15s',
+        transition: 'border-color 0.15s, background 0.15s, box-shadow 0.15s',
       }}>
-        <span style={{ fontSize: '1.3rem' }}>{current.avatar}</span>
-        <span style={{ fontWeight: 600, fontSize: '0.85rem', color: 'var(--text)',
+        <span style={{ fontSize: '1.25rem' }}>{current.avatar}</span>
+        <span style={{ fontWeight: 600, fontSize: '0.84rem', color: 'var(--text)',
           maxWidth: 90, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
           {current.name}
         </span>
-        {activeChild && profile && (
-          <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>
-            ({profile.name})
-          </span>
-        )}
-        <span style={{ fontSize: '0.85rem', color: 'var(--primary)', marginLeft: 2, fontWeight: 700 }}>▾</span>
+        <span style={{ fontSize: '0.8rem', color: 'var(--primary)', marginLeft: 2, fontWeight: 700 }}>▾</span>
       </button>
 
       {open && (
         <div style={{
           position: 'absolute', right: 0, top: 'calc(100% + 6px)',
           background: 'var(--surface)', border: '1px solid var(--border)',
-          borderRadius: 12, boxShadow: '0 4px 20px rgba(0,0,0,0.12)',
+          borderRadius: 12, boxShadow: 'var(--shadow-lg)',
           minWidth: 200, zIndex: 200, overflow: 'hidden',
         }}>
           {/* Parent account */}
           {profile && (
             <button onClick={() => { onSwitchToParent(); setOpen(false); }} style={{
               display: 'flex', alignItems: 'center', gap: 10, width: '100%',
-              padding: '10px 14px', background: !activeChild ? 'var(--bg)' : 'none',
+              padding: '10px 14px', background: !activeChild ? 'var(--surface-alt)' : 'none',
               border: 'none', cursor: 'pointer', fontFamily: 'var(--font)',
               borderBottom: '1px solid var(--border)',
             }}>
-              <span style={{ fontSize: '1.3rem' }}>{profile.avatar}</span>
+              <span style={{ fontSize: '1.25rem' }}>{profile.avatar}</span>
               <div style={{ textAlign: 'left' }}>
                 <p style={{ fontWeight: 700, fontSize: '0.85rem', margin: 0, color: 'var(--text)' }}>
                   {profile.name}
@@ -69,7 +66,7 @@ function AccountSwitcher({ profile, activeChild, childList, onSelectChild, onSwi
                   {profile.role === 'admin' ? 'Admin' : 'Parent'}
                 </p>
               </div>
-              {!activeChild && <span style={{ marginLeft: 'auto', color: 'var(--primary)', fontSize: '0.8rem' }}>✓</span>}
+              {!activeChild && <span style={{ marginLeft: 'auto', color: 'var(--primary)', fontSize: '0.8rem', fontWeight: 700 }}>✓</span>}
             </button>
           )}
 
@@ -77,11 +74,11 @@ function AccountSwitcher({ profile, activeChild, childList, onSelectChild, onSwi
           {childList.map(child => (
             <button key={child.id} onClick={() => { onSelectChild(child); setOpen(false); }} style={{
               display: 'flex', alignItems: 'center', gap: 10, width: '100%',
-              padding: '10px 14px', background: activeChild?.id === child.id ? 'var(--bg)' : 'none',
+              padding: '10px 14px', background: activeChild?.id === child.id ? 'var(--surface-alt)' : 'none',
               border: 'none', cursor: 'pointer', fontFamily: 'var(--font)',
               borderBottom: '1px solid var(--border)',
             }}>
-              <span style={{ fontSize: '1.3rem' }}>{child.avatar}</span>
+              <span style={{ fontSize: '1.25rem' }}>{child.avatar}</span>
               <div style={{ textAlign: 'left' }}>
                 <p style={{ fontWeight: 700, fontSize: '0.85rem', margin: 0, color: 'var(--text)' }}>
                   {child.name}
@@ -90,7 +87,7 @@ function AccountSwitcher({ profile, activeChild, childList, onSelectChild, onSwi
                   {child.role === 'admin' ? 'Admin' : 'Child'}
                 </p>
               </div>
-              {activeChild?.id === child.id && <span style={{ marginLeft: 'auto', color: 'var(--primary)', fontSize: '0.8rem' }}>✓</span>}
+              {activeChild?.id === child.id && <span style={{ marginLeft: 'auto', color: 'var(--primary)', fontSize: '0.8rem', fontWeight: 700 }}>✓</span>}
             </button>
           ))}
 
@@ -137,40 +134,52 @@ export default function Layout({ children }) {
     <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
 
       <nav style={{
-        background: 'var(--surface)',
+        background: 'rgba(255, 255, 255, 0.94)',
+        backdropFilter: 'blur(10px)',
+        WebkitBackdropFilter: 'blur(10px)',
         borderBottom: '1px solid var(--border)',
-        boxShadow: '0 2px 8px rgba(108,92,231,0.08)',
+        boxShadow: 'var(--shadow-sm)',
         position: 'sticky', top: 0, zIndex: 100,
       }}>
         <div style={{
-          maxWidth: 960, margin: '0 auto', padding: '0 16px',
-          display: 'flex', alignItems: 'center', gap: 4, height: 56,
+          maxWidth: 960, margin: '0 auto', padding: '0 12px',
+          display: 'flex', alignItems: 'center', gap: 6, minHeight: 58,
         }}>
           <button onClick={() => navigate('/home')} style={{
             background: 'none', border: 'none', cursor: 'pointer',
-            fontFamily: 'var(--font)', fontWeight: 700, fontSize: '1.1rem',
-            color: 'var(--primary)', marginRight: 8, padding: '4px 8px',
-            borderRadius: 8, flexShrink: 0,
+            fontFamily: 'var(--font)', fontWeight: 800, fontSize: '1rem',
+            color: 'var(--text)', marginRight: 4, padding: '4px 6px',
+            borderRadius: 8, flexShrink: 0, letterSpacing: '-0.02em',
+            display: 'flex', alignItems: 'center', gap: 5,
           }}>
-            🐝 Spelling Bee
+            <span style={{ fontSize: '1.2rem' }}>🐝</span>
+            <span>Spelling Bee</span>
           </button>
 
-          <div style={{ display: 'flex', gap: 2, flex: 1 }}>
+          <div style={{ display: 'flex', gap: 4, flex: 1, alignItems: 'center' }}>
             {NAV_ITEMS.map(item => {
               const active = location.pathname === item.path;
               return (
                 <button key={item.path} onClick={() => navigate(item.path)} style={{
-                  background: active ? 'var(--bg)' : 'none',
+                  background: active ? 'var(--primary-subtle)' : 'transparent',
                   border: 'none', cursor: 'pointer',
                   fontFamily: 'var(--font)', fontWeight: active ? 700 : 600,
-                  fontSize: '0.85rem',
+                  fontSize: '0.81rem',
                   color: active ? 'var(--primary)' : 'var(--text-muted)',
-                  padding: '6px 10px', borderRadius: 8,
+                  padding: item.lines ? '3px 7px' : '6px 9px',
+                  borderRadius: 8,
                   transition: 'color 0.15s, background 0.15s',
-                  display: 'flex', alignItems: 'center', gap: 4,
+                  display: 'flex', alignItems: 'center', gap: 5,
+                  flexShrink: 0,
                 }}>
-                  <span style={{ fontSize: '1rem' }}>{item.emoji}</span>
-                  <span className="nav-label">{item.label}</span>
+                  <span style={{ fontSize: '0.95rem', flexShrink: 0 }}>{item.emoji}</span>
+                  {item.lines ? (
+                    <span style={{ display: 'inline-block', lineHeight: 1.15, textAlign: 'left' }}>
+                      {item.lines[0]}<br />{item.lines[1]}
+                    </span>
+                  ) : (
+                    <span className="nav-label">{item.label}</span>
+                  )}
                 </button>
               );
             })}
