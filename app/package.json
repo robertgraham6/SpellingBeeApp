@@ -5,7 +5,9 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "setup": "node ../scripts/setup.mjs",
     "build": "vite build",
+    "start": "node ../scripts/serve.mjs",
     "preview": "vite preview"
   },
   "dependencies": {
