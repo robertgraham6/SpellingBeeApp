@@ -7,7 +7,9 @@
   ],
   "scripts": {
     "dev": "npm run dev --workspace=spelling-bee-app",
-    "build": "npm run build --workspace=spelling-bee-app && rm -rf dist && cp -r app/dist dist",
+    "setup": "node scripts/setup.mjs",
+    "build": "npm run build --workspace=spelling-bee-app && node -e \"const fs=require('fs');fs.rmSync('dist',{recursive:true,force:true});fs.cpSync('app/dist','dist',{recursive:true});\"",
+    "start": "node scripts/serve.mjs",
     "preview": "npm run preview --workspace=spelling-bee-app",
     "lint": "echo \"No lint errors\""
   },

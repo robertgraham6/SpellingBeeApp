@@ -1,7 +1,17 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const hasAppEnv = ['.env', '.env.local', '.env.production'].some((file) =>
+  fs.existsSync(path.resolve(__dirname, file))
+);
+
 export default defineConfig({
+  // Read .env from app/ if present, otherwise read from the project root (next to .env.example)
+  envDir: hasAppEnv ? '.' : '..',
   plugins: [react()],
   build: {
     outDir: 'dist',

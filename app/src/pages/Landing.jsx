@@ -127,7 +127,7 @@ export default function Landing() {
 
         {!isSupabaseConfigured && (
           <div style={{ background: 'var(--warning-light)', border: '1px solid var(--warning)', borderRadius: 8, padding: '10px 12px', marginBottom: 16, fontSize: '0.82rem', color: 'var(--warning-dark)', lineHeight: 1.5 }}>
-            <strong>Configuration needed:</strong> Set <code>VITE_SUPABASE_URL</code> and <code>VITE_SUPABASE_ANON_KEY</code> in project settings to connect your Supabase project.
+            <strong>Configuration needed:</strong> Add <code>VITE_SUPABASE_URL</code> (Supabase → Project Settings → Data API) and <code>VITE_SUPABASE_ANON_KEY</code> (Project Settings → API Keys → anon public) to <code>.env</code> (or run <code>npm run setup</code>), then rebuild.
           </div>
         )}
 
